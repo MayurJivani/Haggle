@@ -121,6 +121,10 @@ On one laptop, 1,000 simulated players traded for two minutes with a p95 order r
 
 No licence file yet, all rights reserved.
 
+## Deploy
+
+Port on Jinx: 4371 (haggle.futile.studio). Check or pick ports with FRC/port.sh; the full table is in FRC/DEPLOY.md.
+
 ---
 
 <p align="center">
