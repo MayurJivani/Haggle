@@ -11,6 +11,7 @@ export default defineConfig({
     proxy: {
       '/api': api,
       '/healthz': api,
+      '/auth/club': api,
       '/ws': { target: api, ws: true },
       '/rt/ws': { target: api, ws: true },
     },

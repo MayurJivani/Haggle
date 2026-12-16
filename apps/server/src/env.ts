@@ -48,6 +48,9 @@ const envSchema = z
     // Fixed market seed for reproducible demos; unset = random per session.
     MARKET_SEED: z.coerce.number().int().optional(),
     TICK_RETENTION_DAYS: z.coerce.number().min(1).max(3650).default(30),
+    // The game's own origin, for the Futile Club sign-in callback. Empty = Club sign-in is off.
+    PUBLIC_URL: z.union([z.literal(''), z.url()]).default(''),
+    CLUB_URL: z.url().default('https://club.futile.studio'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
     // Haggle RealTime (docs/realtime.md). Providers in priority order; empty = RealTime is switched off.

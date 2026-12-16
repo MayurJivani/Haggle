@@ -21,9 +21,13 @@ export const passwordSchema = z.string().min(8, 'Use at least 8 characters').max
 export interface User {
   id: string;
   nickname: string;
-  /** Has a password, so the nickname is claimed and can log in elsewhere. */
+  /** Has a password or a Futile Club link, so the nickname is claimed and can log in elsewhere. */
   registered: boolean;
+  /** The name on the linked Futile Club account, if any. */
+  clubName: string | null;
 }
+
+const REGISTERED = 'password_hash IS NOT NULL OR club_sub IS NOT NULL';
 
 const digest = (token: string) => createHash('sha256').update(token).digest();
 const newToken = () => randomBytes(32).toString('base64url');
@@ -32,9 +36,9 @@ export async function userForToken(sql: Sql, token: string | undefined): Promise
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const d = digest(token);
   const [row] = await sql<User[]>`
-    SELECT id, nickname, password_hash IS NOT NULL AS registered FROM users WHERE token_hash = ${d}
+    SELECT id, nickname, ${sql.unsafe(REGISTERED)} AS registered, club_name AS "clubName" FROM users WHERE token_hash = ${d}
     UNION ALL
-    SELECT u.id, u.nickname, u.password_hash IS NOT NULL FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ${d}
+    SELECT u.id, u.nickname, ${sql.unsafe(REGISTERED)}, u.club_name FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ${d}
     LIMIT 1`;
   return row ?? null;
 }
@@ -44,7 +48,7 @@ export async function createUser(sql: Sql, nickname: string): Promise<{ user: Us
   const token = newToken();
   const [row] = await sql<User[]>`
     INSERT INTO users (nickname, token_hash) VALUES (${nickname}, ${digest(token)})
-    ON CONFLICT ((lower(nickname))) DO NOTHING RETURNING id, nickname, false AS registered`;
+    ON CONFLICT ((lower(nickname))) DO NOTHING RETURNING id, nickname, false AS registered, null AS "clubName"`;
   return row ? { user: row, token } : null;
 }
 
@@ -68,13 +72,52 @@ const DUMMY = hashPassword('not-a-real-password');
 
 /** Logs in on a new device: a fresh session token, or null on a wrong name or password. */
 export async function login(sql: Sql, nickname: string, password: string): Promise<{ user: User; token: string } | null> {
-  const [row] = await sql<{ id: string; nickname: string; password_hash: string | null }[]>`
-    SELECT id, nickname, password_hash FROM users WHERE lower(nickname) = lower(${nickname})`;
+  const [row] = await sql<{ id: string; nickname: string; password_hash: string | null; club_name: string | null }[]>`
+    SELECT id, nickname, password_hash, club_name FROM users WHERE lower(nickname) = lower(${nickname})`;
   const ok = await verifyPassword(password, row?.password_hash ?? (await DUMMY));
   if (!row?.password_hash || !ok) return null;
   const token = newToken();
   await sql`INSERT INTO user_sessions (token_hash, user_id) VALUES (${digest(token)}, ${row.id})`;
-  return { user: { id: row.id, nickname: row.nickname, registered: true }, token };
+  return { user: { id: row.id, nickname: row.nickname, registered: true, clubName: row.club_name }, token };
+}
+
+/** The Club name as a valid, free nickname: disallowed characters dropped, cut to 20, a number added on a clash. */
+function clubNickname(name: string | null, attempt: number): string {
+  const cut = (s: string, n: number) => [...s].slice(0, n).join('').trim();
+  let base = cut((name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/^[^\p{L}\p{N}]+/u, ''), 20);
+  if ([...base].length < 2) base = 'Trader';
+  if (attempt === 0) return base;
+  const suffix = ` ${attempt < 10 ? attempt + 1 : randomBytes(3).readUIntBE(0, 3) % 100000}`;
+  return cut(base, 20 - suffix.length) + suffix;
+}
+
+/**
+ * Sign in with Futile Club (SSO.md, category 1). The user linked to this Club id; else the user already
+ * signed in on this browser, now linked; else a new user named after the Club name, with no password.
+ * token is null when the current cookie stays valid.
+ */
+export async function clubSignIn(sql: Sql, club: { sub: string; name: string | null }, current: User | null): Promise<{ user: User; token: string | null }> {
+  const [linked] = await sql<User[]>`
+    UPDATE users SET club_name = ${club.name} WHERE club_sub = ${club.sub} RETURNING id, nickname, true AS registered, club_name AS "clubName"`;
+  if (linked) {
+    const token = newToken();
+    await sql`INSERT INTO user_sessions (token_hash, user_id) VALUES (${digest(token)}, ${linked.id})`;
+    return { user: linked, token };
+  }
+  if (current) {
+    const [mine] = await sql<User[]>`
+      UPDATE users SET club_sub = ${club.sub}, club_name = ${club.name} WHERE id = ${current.id} AND club_sub IS NULL
+      RETURNING id, nickname, true AS registered, club_name AS "clubName"`;
+    if (mine) return { user: mine, token: null };
+  }
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const token = newToken();
+    const [row] = await sql<User[]>`
+      INSERT INTO users (nickname, token_hash, club_sub, club_name) VALUES (${clubNickname(club.name, attempt)}, ${digest(token)}, ${club.sub}, ${club.name})
+      ON CONFLICT ((lower(nickname))) DO NOTHING RETURNING id, nickname, true AS registered, club_name AS "clubName"`;
+    if (row) return { user: row, token };
+  }
+  throw new Error('club: no free nickname');
 }
 
 /** Sets or changes a password. Changing needs the current one; every other device is signed out. */
@@ -91,7 +134,7 @@ export async function logout(sql: Sql, token: string | undefined): Promise<void>
   const d = digest(token);
   await sql`DELETE FROM user_sessions WHERE token_hash = ${d}`;
   // Only a registered player can get back in, so only theirs is worth revoking; a nickname-only token stays.
-  await sql`UPDATE users SET token_hash = ${digest(newToken())} WHERE token_hash = ${d} AND password_hash IS NOT NULL`;
+  await sql`UPDATE users SET token_hash = ${digest(newToken())} WHERE token_hash = ${d} AND (${sql.unsafe(REGISTERED)})`;
 }
 
 /** Parses one cookie out of a raw Cookie header (the WebSocket upgrade has no cookie-parser). */

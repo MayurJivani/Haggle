@@ -257,7 +257,7 @@ function Custom({ rooms, t }: { rooms: RoomListing[]; t: number }) {
 }
 
 /** The front door: nothing here joins a competition until the visitor picks one. */
-export function Home({ nickname, registered, onAuth, session: first, offset }: { nickname: string | null; registered: boolean; onAuth: () => void; session: SessionInfo | null; offset: number }) {
+export function Home({ nickname, registered, clubName, onAuth, session: first, offset }: { nickname: string | null; registered: boolean; clubName: string | null; onAuth: () => void; session: SessionInfo | null; offset: number }) {
   const me = usePolled<{ session: SessionInfo | null }>('/api/me', 10_000);
   const floor = usePolled<FloorInfo>('/api/floor', 5000);
   const rooms = usePolled<{ rooms: RoomListing[] }>('/api/rooms', 15_000);
@@ -284,7 +284,7 @@ export function Home({ nickname, registered, onAuth, session: first, offset }: {
             </p>
             {nickname && (
               <p className="text-sm text-ink-3">
-                Trading as <strong className="text-ink">{nickname}</strong>.{' '}
+                Trading as <strong className="text-ink">{nickname}</strong>{clubName && <> (Futile Club: {clubName})</>}.{' '}
                 <button type="button" onClick={() => void leave()} className="underline decoration-ink-3 underline-offset-4 hover:text-ink">{registered ? 'Log out' : 'Change name'}</button>
               </p>
             )}
@@ -296,6 +296,12 @@ export function Home({ nickname, registered, onAuth, session: first, offset }: {
             )}
             {!nickname && (
               <a href="/play" className="text-sm font-semibold text-ink-2 underline decoration-ink-3 underline-offset-4 hover:text-ink">Have a password? Log in</a>
+            )}
+            {!clubName && (
+              <a href="/auth/club/start" className="self-start text-sm font-semibold text-ink-2 underline decoration-ink-3 underline-offset-4 hover:text-ink">Sign in with Futile Club</a>
+            )}
+            {new URLSearchParams(location.search).get('club') === 'failed' && (
+              <p className="text-sm text-ink-3" role="status">Futile Club sign-in did not finish. Try again, or play without it.</p>
             )}
           </div>
           <Movers quotes={quotes} />

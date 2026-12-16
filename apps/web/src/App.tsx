@@ -269,11 +269,11 @@ export function App() {
   const badRoom = location.pathname.startsWith('/room/') && !ROOM;
   const event = location.pathname.match(/^\/event(?:\/([A-Z2-9]{8}))?\/?$/);
   const isRealtime = /^\/realtime(\/|$)/.test(location.pathname);
-  const [me, setMe] = useState<{ user: { nickname: string; registered: boolean } | null; session: SessionInfo | null; offset: number } | 'loading' | 'error' | 'noroom'>('loading');
+  const [me, setMe] = useState<{ user: { nickname: string; registered: boolean; clubName: string | null } | null; session: SessionInfo | null; offset: number } | 'loading' | 'error' | 'noroom'>('loading');
 
   const load = useCallback(() => {
     Promise.all([
-      fetch(`/api/me${roomQuery}`).then((r) => r.json() as Promise<{ user: { nickname: string; registered: boolean } | null; session: SessionInfo | null; serverNow: number }>),
+      fetch(`/api/me${roomQuery}`).then((r) => r.json() as Promise<{ user: { nickname: string; registered: boolean; clubName: string | null } | null; session: SessionInfo | null; serverNow: number }>),
       ROOM ? fetch(`/api/rooms/${ROOM}`).then((r) => r.ok) : true,
     ])
       .then(([m, found]) => setMe(found ? { user: m.user, session: m.session, offset: m.serverNow - Date.now() } : 'noroom'))
@@ -310,7 +310,7 @@ export function App() {
         </div>
       </div>
     );
-  else if (!isPlay) body = <Home nickname={me.user?.nickname ?? null} registered={!!me.user?.registered} onAuth={load} session={me.session} offset={me.offset} />;
+  else if (!isPlay) body = <Home nickname={me.user?.nickname ?? null} registered={!!me.user?.registered} clubName={me.user?.clubName ?? null} onAuth={load} session={me.session} offset={me.offset} />;
   else if (!me.user) body = <Join session={me.session} offset={me.offset} onJoined={load} />;
   else body = <Game />;
 

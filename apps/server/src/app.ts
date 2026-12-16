@@ -6,8 +6,9 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { z } from 'zod';
 import {
-  COOKIE, COOKIE_MAX_AGE_MS, clientKey, cookieFrom, createUser, login, logout, nicknameSchema, originAllowed, passwordSchema, setPassword, userForToken,
+  COOKIE, COOKIE_MAX_AGE_MS, clientKey, clubSignIn, cookieFrom, createUser, login, logout, nicknameSchema, originAllowed, passwordSchema, setPassword, userForToken,
 } from './auth.js';
+import { createClubSso, STATE_COOKIE } from './club-sso.js';
 import type { Sql } from './db/db.js';
 import type { Env } from './env.js';
 import { logger } from './logger.js';
@@ -42,7 +43,10 @@ function bearerMatches(req: Request, token: string): boolean {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
-export function createApp(sql: Sql, engine: Engine, env: Env, rt: Realtime | null = null) {
+export function createApp(
+  sql: Sql, engine: Engine, env: Env, rt: Realtime | null = null,
+  club = env.PUBLIC_URL ? createClubSso({ client: 'haggle', publicUrl: env.PUBLIC_URL, clubUrl: env.CLUB_URL }) : null,
+) {
   const app = express();
   app.disable('x-powered-by');
   if (env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -145,6 +149,32 @@ export function createApp(sql: Sql, engine: Engine, env: Env, rt: Realtime | nul
     await logout(sql, cookieFrom(req.headers.cookie, COOKIE));
     res.clearCookie(COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: secure(req) });
     res.status(204).end();
+  });
+
+  // Sign in with Futile Club (SSO.md). Optional: every other way in keeps working.
+  const clubCookie = (req: Request) => ({ httpOnly: true, sameSite: 'lax' as const, secure: secure(req), path: '/auth/club' });
+  app.get('/auth/club/start', (req, res) => {
+    if (!club) {
+      logger.warn('club sign-in asked for, but PUBLIC_URL is not set');
+      return void res.redirect('/?club=failed');
+    }
+    const { url, state } = club.start();
+    res.cookie(STATE_COOKIE, state, { ...clubCookie(req), maxAge: 600_000 });
+    res.redirect(url);
+  });
+  app.get('/auth/club/callback', joinLimiter, async (req, res) => {
+    res.clearCookie(STATE_COOKIE, clubCookie(req));
+    try {
+      if (!club) throw new Error('club: PUBLIC_URL is not set');
+      const player = await club.finish(req.query, cookieFrom(req.headers.cookie, STATE_COOKIE));
+      const done = await clubSignIn(sql, player, await userOf(req));
+      if (done.token) setCookie(req, res, done.token);
+      logger.info({ user: done.user.id }, 'user signed in with Futile Club');
+      res.redirect('/');
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'club sign-in failed');
+      res.redirect('/?club=failed');
+    }
   });
 
   // Research data. Prices and reports are the same for everyone, so a short shared cache absorbs a
