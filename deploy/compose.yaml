@@ -13,6 +13,7 @@ services:
         required: false
     environment:
       NODE_ENV: "production"
+      PUBLIC_URL: "https://haggle.futile.studio"
     mem_limit: 512m
     read_only: true
     tmpfs:
