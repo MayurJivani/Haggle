@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { clock, moneyWhole, pct, tone } from '../lib/format';
 import type { EventScreen } from '../lib/game';
 import { TraderName } from './ceremony';
+import { KnockAnnounceButton } from './join';
 import { Lattice, useNow, Wordmark } from './chrome';
 
 const field = 'h-12 w-full rounded-md border border-rule bg-night-2 px-3 text-[16px] focus:border-saffron/70 focus:outline-none';
@@ -231,6 +232,7 @@ function Lobby({ view, code, joinUrl }: { view: EventScreen; code: string; joinU
           <QRCodeSVG value={joinUrl} size={360} bgColor="#f1eadb" fgColor="#0d0b19" level="M" marginSize={0} title={`Join at ${joinUrl}`} className="h-auto w-[min(60vw,38vh,360px)]" />
         </div>
         <p className="font-display text-[clamp(1.4rem,2.6vw,2.4rem)] font-bold">{joinUrl.replace(/^https?:\/\//, '').replace(/\/room\/.*/, '')}/room/<span className="text-saffron">{code}</span></p>
+        <KnockAnnounceButton code={code} />
         <p className="max-w-md text-[clamp(1rem,1.3vw,1.3rem)] text-ink-2">Everyone starts with {moneyWhole(s.startingCash)} of virtual money. Most profit at the close wins.</p>
       </section>
       <section className="flex min-h-0 flex-col gap-4 bg-night-2 p-8" aria-label="Who is in">

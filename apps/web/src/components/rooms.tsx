@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { clock, money, moneyWhole, pct, SECTOR_COLOR, tone, when } from '../lib/format';
 import { useGame, type AssetInfo, type FullBoard, type HoldingResult, type PortfolioView, type RoomListing, type SessionInfo } from '../lib/game';
 import { TraderName } from './ceremony';
+import { JoinOther } from './join';
 import { Pnl, SimulatedChip, useNow, Wordmark } from './chrome';
 
 const field = 'h-11 w-full rounded-md border border-rule bg-night-2 px-3 text-[15px] focus:border-saffron/70 focus:outline-none';
@@ -246,6 +247,7 @@ export function JoinByCode() {
         <input id="join-code" value={clean} onChange={(e) => setCode(e.target.value)} placeholder="8 letters" autoComplete="off" className={`${field} font-mono uppercase tracking-[0.2em]`} />
         <button type="submit" disabled={clean.length !== 8} className="h-11 shrink-0 rounded-md border border-rule px-4 font-semibold hover:border-saffron/60 disabled:opacity-40">Join</button>
       </div>
+      <JoinOther />
     </form>
   );
 }

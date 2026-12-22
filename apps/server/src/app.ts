@@ -59,6 +59,9 @@ export function createApp(
           // 'self' covers same-origin ws:// and wss:// in current browsers; nothing else is fetched.
           connectSrc: ["'self'"],
           imgSrc: ["'self'", 'data:'],
+          // Join by sound builds its AudioWorklet from a Blob.
+          scriptSrc: ["'self'", 'blob:'],
+          workerSrc: ["'self'", 'blob:'],
           // Motion and Lightweight Charts set inline style attributes from script.
           styleSrc: ["'self'", "'unsafe-inline'"],
           upgradeInsecureRequests: null,
