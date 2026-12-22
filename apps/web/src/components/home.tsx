@@ -5,6 +5,7 @@ import { clock, money, moneyWhole, pct, SECTOR_COLOR, tone, when } from '../lib/
 import type { EventInfo, FloorInfo, RoomListing, SessionInfo } from '../lib/game';
 import { AwningRow, ClaimName } from './ceremony';
 import { leave, SimulatedChip, useNow, Wordmark } from './chrome';
+import { ClubTag } from './club';
 import { JoinByCode } from './rooms';
 import { SourceTag } from './side';
 
@@ -284,7 +285,7 @@ export function Home({ nickname, registered, clubName, onAuth, session: first, o
             </p>
             {nickname && (
               <p className="text-sm text-ink-3">
-                Trading as <strong className="text-ink">{nickname}</strong>{clubName && <> (Futile Club: {clubName})</>}.{' '}
+                Trading as <strong className="text-ink">{nickname}</strong>.{' '}
                 <button type="button" onClick={() => void leave()} className="underline decoration-ink-3 underline-offset-4 hover:text-ink">{registered ? 'Log out' : 'Change name'}</button>
               </p>
             )}
@@ -297,9 +298,7 @@ export function Home({ nickname, registered, clubName, onAuth, session: first, o
             {!nickname && (
               <a href="/play" className="text-sm font-semibold text-ink-2 underline decoration-ink-3 underline-offset-4 hover:text-ink">Have a password? Log in</a>
             )}
-            {!clubName && (
-              <a href="/auth/club/start" className="self-start text-sm font-semibold text-ink-2 underline decoration-ink-3 underline-offset-4 hover:text-ink">Sign in with Futile Club</a>
-            )}
+            <ClubTag name={clubName} />
             {new URLSearchParams(location.search).get('club') === 'failed' && (
               <p className="text-sm text-ink-3" role="status">Futile Club sign-in did not finish. Try again, or play without it.</p>
             )}

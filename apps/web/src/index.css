@@ -101,6 +101,94 @@
     border-radius: 50%;
     background: var(--color-night);
   }
+  /* Futile Club: a cream swing tag on a saffron cord, Nil the club cat as its sticker. */
+  .club-tag {
+    position: relative;
+    display: inline-flex;
+    padding-left: 14px;
+    filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.45));
+  }
+  .club-tag::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    left: 0;
+    top: calc(50% - 1px);
+    width: 26px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--color-saffron);
+  }
+  .club-tag-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    padding: 6px 20px 6px 26px;
+    background: var(--color-ink);
+    color: var(--color-night);
+    clip-path: polygon(16px 0, 100% 0, 100% 100%, 16px 100%, 0 50%);
+    transform-origin: 12px 50%;
+    transition: rotate 450ms var(--ease-out-expo), background-color 150ms;
+  }
+  .club-tag-card::before {
+    content: '';
+    position: absolute;
+    left: 9px;
+    top: calc(50% - 4px);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-night);
+  }
+  .club-tag-card::after {
+    content: '';
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    bottom: 6px;
+    border-right: 1.5px dashed color-mix(in oklab, var(--color-night) 35%, transparent);
+  }
+  .club-tag-on {
+    min-height: 48px;
+    background: var(--color-night-3);
+    color: var(--color-ink-2);
+    font-size: 14px;
+  }
+  .club-tag-on strong {
+    color: var(--color-ink);
+  }
+  .club-nil {
+    width: 38px;
+    flex-shrink: 0;
+    rotate: -8deg;
+    overflow: visible;
+  }
+  .club-star {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: rotate 600ms var(--ease-out-expo);
+  }
+  a.club-tag:hover .club-tag-card {
+    background: #fff;
+    rotate: -3deg;
+  }
+  a.club-tag:hover .club-star {
+    rotate: 144deg;
+  }
+  a.club-tag:active .club-tag-card {
+    rotate: 0deg;
+    background: var(--color-saffron);
+  }
+  a.club-tag:focus-visible {
+    border-radius: 6px;
+    outline-offset: 4px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .club-tag-card, .club-star { transition: none; }
+    a.club-tag:hover .club-tag-card, a.club-tag:hover .club-star { rotate: none; }
+  }
   .panel-title {
     @apply font-display text-[15px] font-bold uppercase tracking-[0.06em] text-ink-2;
   }

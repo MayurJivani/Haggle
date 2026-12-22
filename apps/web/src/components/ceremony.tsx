@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { changeBps, clock, money, moneyWhole, ordinal, pct, SECTOR_COLOR, signedMoney, tone, when } from '../lib/format';
 import { useGame, type PlayerResult, type Results as ResultsInfo, type SessionInfo, type TradeInfo } from '../lib/game';
 import { Lattice, Pnl, SimulatedChip, useNow, Wordmark, leave } from './chrome';
+import { ClubTag } from './club';
 import { RaceReplay } from './replay';
 import { StallList } from './floor';
 import { PURSE, STARTING_CASH, usePortfolio } from '../lib/portfolio';
@@ -170,6 +171,7 @@ export function Join({ session, offset, onJoined }: { session: SessionInfo | nul
           )}
         </div>
         <TraderName onJoined={onJoined} />
+        <ClubTag name={null} join={!!session?.room} />
         {status && (
           <p className="flex items-center gap-2 text-sm text-ink-2">
             <span className="h-2 w-2 animate-pulse rounded-full bg-up" aria-hidden />
