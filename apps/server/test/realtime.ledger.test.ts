@@ -4,6 +4,7 @@ import { fxScaled, priceStatus } from '../src/realtime/market.js';
 import { fillPrice } from '../src/realtime/trading.js';
 import { parseTradegateList } from '../src/realtime/catalogue.js';
 import { deNum, tradegateQuote } from '../src/realtime/providers/tradegate.js';
+import { coinbaseCandles, coinbaseQuote } from '../src/realtime/providers/coinbase.js';
 import type { Quote } from '../src/realtime/types.js';
 
 const eur = FX; // 1 EUR per EUR
@@ -95,6 +96,20 @@ describe('tradegate parsing', () => {
     expect(parseTradegateList('<a id="name_1" href="orderbuch.php?isin=DE000A1EWWW0">adidas AG&nbsp;</a><a href="orderbuch.php?isin=DE000A1EWWW0">x</a>'))
       .toEqual([{ isin: 'DE000A1EWWW0', name: 'x' }]);
     expect(parseTradegateList('<a href="orderbuch.php?isin=FR0000121014">LVMH Mo&euml;t &amp; M&uuml;nchener Gro&szlig;</a>')[0]!.name).toBe('LVMH Moët & Münchener Groß');
+  });
+});
+
+describe('coinbase parsing', () => {
+  it('reads the ticker and stats, and rolls days into weeks', () => {
+    const q = coinbaseQuote(3, { price: '45223.07', bid: '45196.98', ask: '45209.6', time: '2026-12-24T19:22:30.781Z' }, { open: '44095.32', high: '46636.31', low: '43848.4', volume: '353.06' })!;
+    expect([q.last, q.bid, q.ask, q.prevClose, q.at]).toEqual([452_230_700, 451_969_800, 452_096_000, 440_953_200, Date.parse('2026-12-24T19:22:30.781Z')]);
+    expect(coinbaseQuote(3, {}, {})).toBeNull();
+    // Mon 2026-12-21 and Tue 2026-12-22 make one week; Sun 2026-12-20 belongs to the week before. Rows come newest first.
+    const day = (iso: string) => Date.parse(iso) / 1000;
+    const weeks = coinbaseCandles([[day('2026-12-22'), 9, 14, 11, 12, 2], [day('2026-12-21'), 8, 13, 10, 11, 1], [day('2026-12-20'), 7, 9, 8, 9, 5]], '1week');
+    expect(weeks.map((w) => [new Date(w.t).toISOString().slice(0, 10), w.o / 10_000, w.h / 10_000, w.l / 10_000, w.c / 10_000, w.v])).toEqual([
+      ['2026-12-14', 8, 9, 7, 9, 5], ['2026-12-21', 10, 14, 8, 12, 3],
+    ]);
   });
 });
 

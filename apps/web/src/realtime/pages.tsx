@@ -277,7 +277,7 @@ export function ExecutionPolicy() {
 
 // ---------------------------------------------------------------- browse
 
-const EXCHANGE_OPTIONS = ['US', 'TG', 'LSE', 'XETRA', 'EURONEXT', 'TSE', 'HKEX', 'SSE', 'TSX', 'ASX'];
+const EXCHANGE_OPTIONS = ['US', 'TG', 'LSE', 'XETRA', 'EURONEXT', 'TSE', 'HKEX', 'SSE', 'TSX', 'ASX', 'CRYPTO'];
 const CAP_LABEL: Record<string, string> = { mega: 'Mega (>$200B)', large: 'Large ($10B-200B)', mid: 'Mid ($2B-10B)', small: 'Small ($300M-2B)', micro: 'Micro (<$300M)' };
 
 export function Stocks() {
@@ -334,7 +334,7 @@ export function Stocks() {
           {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3"><X size={16} /></button>}
         </label>
         {sel('exchange', 'Exchange', EXCHANGE_OPTIONS.map((x) => [x, x]))}
-        {sel('kind', 'Type', [['stock', 'Stocks'], ['etf', 'ETFs'], ['index', 'Indices'], ['adr', 'ADRs'], ['reit', 'REITs'], ['fund', 'Funds']])}
+        {sel('kind', 'Type', [['stock', 'Stocks'], ['etf', 'ETFs'], ['index', 'Indices'], ['adr', 'ADRs'], ['reit', 'REITs'], ['fund', 'Funds'], ['crypto', 'Crypto']])}
         {sel('sector', 'Sector', sectors.map((s) => [s.sector, s.sector]))}
         {sel('cap', 'Market cap', Object.entries(CAP_LABEL))}
         {sel('trading', 'Session', [['open', 'Trading now'], ['closed', 'Closed now']])}

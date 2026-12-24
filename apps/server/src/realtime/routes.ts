@@ -81,7 +81,7 @@ export function realtimeRouter(rt: Realtime, userOf: (req: Request) => Promise<U
       q: z.string().trim().max(60).optional(),
       exchange: z.enum(EXCHANGE_IDS).optional(),
       sector: z.string().max(80).optional(),
-      kind: z.enum(['stock', 'etf', 'index', 'adr', 'reit', 'fund']).optional(),
+      kind: z.enum(['stock', 'etf', 'index', 'adr', 'reit', 'fund', 'crypto']).optional(),
       cap: z.enum(['mega', 'large', 'mid', 'small', 'micro']).optional(),
       trading: z.enum(['open', 'closed']).optional(),
       sort: z.enum(['cap', 'symbol', 'name']).default('cap'),

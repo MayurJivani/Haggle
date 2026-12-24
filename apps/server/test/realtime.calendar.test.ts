@@ -13,6 +13,11 @@ describe('exchange calendar', () => {
     expect(sessionsOn(EXCHANGES.US, '2026-11-02')!.close).toBe(at('2026-11-02T21:00:00Z'));
   });
 
+  it('keeps crypto open around the clock, weekends and Christmas included', () => {
+    for (const t of ['2026-12-25T12:00:00Z', '2026-12-26T23:59:59Z', '2026-12-27T00:00:00Z']) expect(exchangeStatus('CRYPTO', at(t)).state).toBe('open');
+    expect(sessionsOn(EXCHANGES.CRYPTO, '2026-12-26')!.close).toBe(at('2026-12-27T00:00:00Z'));
+  });
+
   it('keeps London on its own DST dates, not New York\'s', () => {
     // Between the US change (03-08) and the UK one (03-29) the gap between the two opens is an hour shorter.
     expect(sessionsOn(EXCHANGES.LSE, '2026-03-20')!.open).toBe(at('2026-03-20T08:00:00Z'));

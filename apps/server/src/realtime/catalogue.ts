@@ -203,6 +203,7 @@ export class Catalogue {
     await this.upsert(HEADLINE_INDICES.map((x) => ({ ...x, exchange: exchangeOfMic(x.mic)!, kind: 'index' as Kind, country: null })));
     await this.enrichUs().catch((err) => this.log.warn({ err }, 'nasdaq screener enrichment failed'));
     total += await this.syncTradegate().catch((err) => (this.log.warn({ err }, 'tradegate catalogue sync failed'), 0));
+    total += await this.syncCrypto().catch((err) => (this.log.warn({ err }, 'crypto catalogue sync failed'), 0));
     this.cache.clear();
     this.log.info({ total }, 'catalogue synced');
     return total;
@@ -247,6 +248,30 @@ export class Catalogue {
       ON CONFLICT (mic, symbol) DO UPDATE SET name = EXCLUDED.name, isin = EXCLUDED.isin, country = EXCLUDED.country,
         status = CASE WHEN rt_instruments.status = 'delisted' THEN 'active' ELSE rt_instruments.status END, updated_at = now()`;
     return unique.length;
+  }
+
+  /**
+   * Coins Coinbase trades against the euro, named from its currency list. Pairs it delists go quiet with no quote.
+   * shortcut: prices are stored in 1/10,000 units, so coins under 10 cents (DOGE, SHIB) are left out; a finer price unit would let them in.
+   */
+  private async syncCrypto(): Promise<number> {
+    const get = async <T>(path: string) => {
+      const r = await fetch(`https://api.exchange.coinbase.com${path}`, { signal: AbortSignal.timeout(30_000) });
+      if (!r.ok) throw new Error(`coinbase ${path} ${r.status}`);
+      return (await r.json()) as T;
+    };
+    const [products, currencies, stats] = await Promise.all([
+      get<{ id: string; base_currency: string; quote_currency: string; status: string; trading_disabled: boolean }[]>('/products'),
+      get<{ id: string; name: string }[]>('/currencies'),
+      get<Record<string, { stats_24hour?: { last?: string } }>>('/products/stats'),
+    ]);
+    const names = new Map(currencies.map((c) => [c.id, c.name]));
+    const priced = (id: string) => Number(stats[id]?.stats_24hour?.last) >= 0.1;
+    const rows = products.filter((p) => p.quote_currency === 'EUR' && p.status === 'online' && !p.trading_disabled && priced(p.id)).map((p) => ({
+      symbol: p.base_currency, mic: 'COINBASE', exchange: 'CRYPTO', name: names.get(p.base_currency) ?? p.base_currency, kind: 'crypto' as Kind, currency: 'EUR', country: null,
+    }));
+    if (rows.length) await this.upsert(rows);
+    return rows.length;
   }
 
   /** Sector, industry and market cap for US listings from Nasdaq's public screener. */

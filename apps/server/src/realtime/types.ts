@@ -5,7 +5,7 @@ import type { ExchangeId, ExchangeStatus, MarketState } from './calendar.js';
 
 export type { ExchangeId, ExchangeStatus, MarketState };
 
-export type Kind = 'stock' | 'etf' | 'index' | 'adr' | 'reit' | 'fund';
+export type Kind = 'stock' | 'etf' | 'index' | 'adr' | 'reit' | 'fund' | 'crypto';
 
 export interface Instrument {
   id: number;

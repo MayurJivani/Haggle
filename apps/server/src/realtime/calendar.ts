@@ -3,7 +3,7 @@
 // Holidays and early closes come from each exchange's published calendar (docs/realtime.md lists the
 // sources); provider calendars synced into rt_calendar override them day by day.
 
-export type ExchangeId = 'US' | 'LSE' | 'XETRA' | 'EURONEXT' | 'TG' | 'TSE' | 'HKEX' | 'SSE' | 'TSX' | 'ASX';
+export type ExchangeId = 'US' | 'LSE' | 'XETRA' | 'EURONEXT' | 'TG' | 'TSE' | 'HKEX' | 'SSE' | 'TSX' | 'ASX' | 'CRYPTO';
 export type MarketState = 'pre' | 'open' | 'break' | 'post' | 'closed' | 'holiday';
 
 export interface ExchangeDef {
@@ -25,6 +25,8 @@ export interface ExchangeDef {
   knownThrough: number;
   /** Dates from the exchange's own page (true) or from general knowledge that still needs checking. */
   verified: boolean;
+  /** Trades every day of the year (crypto): no weekends, no holidays. */
+  always?: boolean;
 }
 
 const h = (list: string) => Object.fromEntries(list.split(',').map((e) => e.trim().split(' ')).map(([d, ...n]) => [d!, n.join(' ')]));
@@ -109,6 +111,11 @@ export const EXCHANGES: Record<ExchangeId, ExchangeDef> = {
       2026-12-25 Christmas, 2026-12-28 Boxing Day, 2027-01-01 New Year's Day, 2027-01-26 Australia Day, 2027-03-26 Good Friday, 2027-03-29 Easter Monday,
       2027-06-14 King's Birthday, 2027-12-27 Christmas, 2027-12-28 Boxing Day`),
     early: e('2026-12-24 14:10, 2026-12-31 14:10, 2027-12-24 14:10, 2027-12-31 14:10'),
+  },
+  // Crypto on Coinbase: one session per UTC day, back to back, every day.
+  CRYPTO: {
+    id: 'CRYPTO', name: 'Crypto (24/7)', tz: 'UTC', mics: ['COINBASE'], open: '00:00', close: '24:00', knownThrough: 9999, verified: true, always: true,
+    holidays: {}, early: {},
   },
 };
 
@@ -196,6 +203,7 @@ export interface DaySessions {
 export function closedReason(ex: ExchangeDef, date: string): string | null {
   const o = overrides.get(`${ex.id}:${date}`);
   if (o) return o.open ? null : 'Holiday';
+  if (ex.always) return null;
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   if (wd === 0 || wd === 6) return 'Weekend';

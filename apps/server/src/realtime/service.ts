@@ -7,6 +7,7 @@ import { Catalogue, HEADLINE_INDICES } from './catalogue.js';
 import { markValue, returnBps } from './ledger.js';
 import { exchangesTrading, Market } from './market.js';
 import { Alpaca } from './providers/alpaca.js';
+import { Coinbase } from './providers/coinbase.js';
 import { Dev } from './providers/dev.js';
 import { Feeds } from './providers/feeds.js';
 import type { Provider } from './providers/provider.js';
@@ -41,6 +42,7 @@ export function providersFromEnv(env: {
       });
     }
     if (id === 'tradegate') return new Tradegate();
+    if (id === 'coinbase') return new Coinbase();
     return new Dev(now);
   });
 }
@@ -118,8 +120,8 @@ export class Realtime {
 
   private startJobs() {
     const catalogue = this.every(24 * 3600_000, async () => this.cfg.catalogueSync && (await this.catalogue.sync()), 'catalogue');
-    // Empty, or from before Tradegate was added: sync now rather than in a day.
-    void this.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM rt_instruments WHERE mic = 'XGAT'`.then(([r]) => r?.n === 0 && catalogue());
+    // Empty, or from before Tradegate or crypto was added: sync now rather than in a day.
+    void this.sql<{ n: number }[]>`SELECT count(DISTINCT mic)::int AS n FROM rt_instruments WHERE mic IN ('XGAT', 'COINBASE')`.then(([r]) => (r?.n ?? 0) < 2 && catalogue());
     void this.every(6 * 3600_000, () => this.market.syncFx(), 'fx')();
     void this.every(12 * 3600_000, () => this.syncCalendars(), 'calendar')();
     void this.every(6 * 3600_000, () => this.corporateActions(), 'corporate-actions')();

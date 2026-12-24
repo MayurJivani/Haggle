@@ -54,7 +54,7 @@ const envSchema = z
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
     // Haggle RealTime (docs/realtime.md). Providers in priority order; empty = RealTime is switched off.
-    REALTIME_PROVIDERS: list.pipe(z.array(z.enum(['alpaca', 'twelvedata', 'tradegate', 'dev']))),
+    REALTIME_PROVIDERS: list.pipe(z.array(z.enum(['alpaca', 'twelvedata', 'tradegate', 'coinbase', 'dev']))),
     ALPACA_KEY_ID: z.string().default(''),
     ALPACA_SECRET_KEY: z.string().default(''),
     ALPACA_FEED: z.enum(['iex', 'sip', 'delayed_sip']).default('iex'),
