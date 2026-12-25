@@ -232,3 +232,11 @@ What was wrong before the persistent market, and what replaced it.
 - **Charts lost and invented history.** `hello` down-sampled the session to 150 points and the client interpolated between them, and a chart only ever showed the current session. History now comes from stored bars, live ticks only extend it, and gaps stay gaps.
 - **The crier covered the order ticket.** The banner was an absolute overlay on the trading floor; on phones it sat over whatever tab was open. It is now a reserved row of the layout.
 - **The universe.** 40 companies in 8 sectors became 120 in 15, with exchanges, industries and simulated financials, then exactly five per sector (75), enforced by a test. Custom rooms later gained five more per sector to pick from.
+
+## Maintenance pass: December 2026
+
+- **Dependencies.** Everything on its latest release, including helmet 9, postgres 4 and motion 15; Node 26 (current LTS) in the Dockerfile. `npm audit` is clean.
+- **Security.** Wrong host codes on `/api/host`, `/api/admin/*` and `/metrics` are limited to 20 per IP per 15 minutes (correct codes never count). `GET /api/rooms/:code` shares the research limiter, so room codes cannot be walked. The share card (`/api/results/:id`) no longer shows the holdings of a room that keeps portfolios private, except to their owner. Tests: `test/app.test.ts`, `engine.db.test.ts`.
+- **Bugs.** A crowd joining a room at the same instant could seat more traders than its cap; joins still being written now count. A missing file under the web build (an old bundle name) is a 404, not the app's HTML. `scripts/loadtest.ts` typechecks again.
+- **Performance.** The host console and the event screen (with the QR library) load on demand. Migration `010_results_participant.sql` indexes results by participant for the share card; it runs on the next start.
+- **Left for the owner.** No UI polish, new features or story templates were added in this pass. The main bundle is still about 745 kB: moving the chart library into its own chunk is the next cheap win.
