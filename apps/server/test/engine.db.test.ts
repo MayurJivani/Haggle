@@ -474,4 +474,24 @@ describe.skipIf(!ADMIN_URL)('engine against postgres', () => {
     // A retention window that has not passed touches nothing.
     expect(await foldOldPrices(sql, new Date(0), keep, 700)).toBe(0);
   });
+
+  it('never seats more traders than a room holds when a crowd arrives at once', async () => {
+    await Promise.all(engines.map((e) => e.stop()));
+    const engine = new Engine(sql, config, log);
+    engines.push(engine);
+    await engine.start();
+    const host = await makeClient('crowd host');
+    const made = await engine.createRoom({ id: host.client.userId, nickname: 'crowd host' }, {
+      name: 'Small', description: null, visibility: 'public', maxPlayers: 3, startingCash: 500_000, durationSeconds: 60, startAt: null,
+      lateJoin: true, peek: false, reveal: true, publicResults: false, tickers: CORE_TICKERS,
+    });
+    if ('error' in made) throw new Error('room refused');
+    const live = engine.liveByCode(made.code)!;
+    const crowd = await Promise.all(Array.from({ length: 6 }, (_, i) => makeClient(`crowd ${i}`, live.row.id)));
+    await Promise.all(crowd.map((c) => engine.attach(c.client)));
+    const [seated] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM participants WHERE session_id = ${live.row.id}`;
+    expect([seated!.n, live.players.size]).toEqual([3, 3]);
+    expect(crowd.filter((c) => (c.inbox[0] as Extract<ServerMsg, { t: 'hello' }>).spectating === 'full')).toHaveLength(4);
+    await engine.stop();
+  });
 });

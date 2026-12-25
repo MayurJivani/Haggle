@@ -975,12 +975,14 @@ export class Engine {
     const existing = live.players.get(userId);
     if (existing) return existing;
     if (live.startSeq !== null && live.cfg.lateJoin === false) return null;
-    if (live.players.size >= live.cfg.maxPlayers) return null;
     // Two tabs connecting at once must not race the insert; the unique (session, user) row means a
     // repeated join never deals a second purse.
     const key = `${live.row.id}:${userId}`;
     const pending = this.joining.get(key);
     if (pending) return pending;
+    // Joins still being written count toward the cap, or a crowd arriving at once would overfill the room.
+    const writing = [...this.joining.keys()].filter((k) => k.startsWith(`${live.row.id}:`)).length;
+    if (live.players.size + writing >= live.cfg.maxPlayers) return null;
     const job = (async () => {
       const start = live.cfg.startingCash;
       const { id, joinedAt } = await store.joinSession(this.sql, live.row.id, userId, start);

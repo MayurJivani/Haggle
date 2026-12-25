@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -539,7 +540,8 @@ export function createApp(
     // Hashed bundles never change under their name; everything else revalidates against its ETag.
     app.use('/assets', express.static(WEB_DIST + 'assets', { immutable: true, maxAge: '1y' }));
     app.use(express.static(WEB_DIST, { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
-    app.get(/^\/(?!api\/).*/, (_req, res) => res.setHeader('Cache-Control', 'no-cache').sendFile(WEB_DIST + 'index.html'));
+    // A missing file is a 404, not the app: a stale bundle name must not come back as HTML.
+    app.get(/^\/(?!api\/).*/, (req, res, next) => (extname(req.path) ? next() : res.setHeader('Cache-Control', 'no-cache').sendFile(WEB_DIST + 'index.html')));
   }
 
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {

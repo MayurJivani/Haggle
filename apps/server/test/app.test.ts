@@ -1,4 +1,5 @@
-// HTTP routes that need no database: the host code and room code limiters.
+// HTTP routes that need no database: the host code and room code limiters, and the app fallback.
+import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import type { Sql } from '../src/db/db.js';
@@ -17,6 +18,20 @@ async function serve() {
   const host = (token: string) => fetch(`${base}/api/host`, { headers: { authorization: `Bearer ${token}` } });
   return { server, base, host };
 }
+
+describe.skipIf(!existsSync(new URL('../../web/dist/index.html', import.meta.url)))('the web build', () => {
+  it('serves the app for page routes and a 404 for a file that does not exist', async () => {
+    const { server, base } = await serve();
+    try {
+      const page = await fetch(`${base}/room/ABCDEFGH`);
+      expect([page.status, page.headers.get('content-type')]).toEqual([200, 'text/html; charset=utf-8']);
+      expect((await fetch(`${base}/no-such-image.png`)).status).toBe(404);
+      expect((await fetch(`${base}/assets/index-gone.js`)).status).toBe(404);
+    } finally {
+      server.close();
+    }
+  });
+});
 
 describe('room code lookups', () => {
   it('are rate limited, so codes cannot be walked through', async () => {

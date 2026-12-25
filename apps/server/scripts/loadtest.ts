@@ -60,6 +60,7 @@ const stats = {
 interface Bot {
   i: number;
   cookie: string;
+  userId: string;
   ws: WebSocket | null;
   book: BookInfo | null;
   tickers: string[];
@@ -80,8 +81,9 @@ async function join(i: number): Promise<Bot> {
   });
   if (!res.ok) throw new Error(`join ${i}: ${res.status} ${await res.text()}`);
   const cookie = res.headers.get('set-cookie')!.split(';')[0]!;
+  const { user } = (await res.json()) as { user: { id: string } };
   stats.joined++;
-  return { i, cookie, ws: null, book: null, tickers: [], prices: [], sent: new Map(), filledIds: new Set(), open: false, room: null, picks: [] };
+  return { i, cookie, userId: user.id, ws: null, book: null, tickers: [], prices: [], sent: new Map(), filledIds: new Set(), open: false, room: null, picks: [] };
 }
 
 function connect(bot: Bot): Promise<void> {
