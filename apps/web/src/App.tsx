@@ -3,7 +3,6 @@ import { ArrowLeft, BarChart3, LineChart, Newspaper, Store, Wallet } from 'lucid
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Bell, Join, Lobby, Results, ShareCard, Splash } from './components/ceremony';
 import { Overview, Screener } from './components/dashboard';
-import { Host } from './components/host';
 import { ConnectionPill, Toasts, TopBar, useMedia, useNow } from './components/chrome';
 import { CompanyPanel, Holdings, OrderPanel, SectorList, SectorPanel, StockList } from './components/floor';
 import { Feed, NewsStrip, Roster } from './components/side';
@@ -11,10 +10,13 @@ import { clock } from './lib/format';
 import { game, ROOM, roomQuery, useGame, type SessionInfo } from './lib/game';
 import { RoomBar, RoomsPage } from './components/rooms';
 import { Home } from './components/home';
-import { EventSetup, EventTV } from './components/event';
 
 // RealTime is a separate chunk: the classic game never downloads it.
 const RealtimeApp = lazy(() => import('./realtime/App').then((m) => ({ default: m.RealtimeApp })));
+// The host console and the event screen carry the QR code library; players never need them.
+const Host = lazy(() => import('./components/host').then((m) => ({ default: m.Host })));
+const EventSetup = lazy(() => import('./components/event').then((m) => ({ default: m.EventSetup })));
+const EventTV = lazy(() => import('./components/event').then((m) => ({ default: m.EventTV })));
 
 type Tab = 'market' | 'stock' | 'portfolio' | 'news' | 'board';
 const TABS: { id: Tab; label: string; Icon: typeof Store }[] = [
@@ -284,7 +286,7 @@ export function App() {
   }, [load, share, isHost]);
 
   let body: React.ReactNode;
-  if (isHost) body = <Host />;
+  if (isHost) body = <Suspense fallback={<Splash />}><Host /></Suspense>;
   else if (share) body = <ShareCard id={share[1]!} />;
   else if (badRoom || me === 'noroom')
     body = (
@@ -297,7 +299,7 @@ export function App() {
     );
   else if (me === 'loading') body = <Splash />;
   else if (isRealtime && me !== 'error') body = <Suspense fallback={<Splash />}><RealtimeApp user={me.user} onAuth={load} /></Suspense>;
-  else if (event && me !== 'error') body = event[1] ? <EventTV code={event[1]} offset={me.offset} /> : <EventSetup signedIn={!!me.user} onJoined={load} />;
+  else if (event && me !== 'error') body = <Suspense fallback={<Splash />}>{event[1] ? <EventTV code={event[1]} offset={me.offset} /> : <EventSetup signedIn={!!me.user} onJoined={load} />}</Suspense>;
   else if (isRooms && me !== 'error') body = <RoomsPage signedIn={!!me.user} onJoined={load} />;
   else if (me === 'error')
     body = (
