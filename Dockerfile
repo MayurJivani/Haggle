@@ -1,5 +1,5 @@
 # Build stage: dev dependencies, both builds, then drop dev dependencies.
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY apps/server/package.json apps/server/
@@ -9,7 +9,7 @@ COPY apps ./apps
 RUN npm run build && npm prune --omit=dev
 
 # Runtime: only the builds and production dependencies.
-FROM node:22-alpine
+FROM node:26-alpine
 ENV NODE_ENV=production PORT=4371
 WORKDIR /app
 COPY --from=build /app/package.json ./

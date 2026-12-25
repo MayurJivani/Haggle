@@ -10,7 +10,7 @@
 
 [![live](https://img.shields.io/badge/live-haggle.futile.studio-0d0b19?style=flat-square&labelColor=0b0b0b)](https://haggle.futile.studio)
 ![React](https://img.shields.io/badge/React-19-0b0b0b?style=flat-square&logo=react)
-![Node](https://img.shields.io/badge/Node-22-0b0b0b?style=flat-square&logo=nodedotjs)
+![Node](https://img.shields.io/badge/Node-26-0b0b0b?style=flat-square&logo=nodedotjs)
 ![Postgres](https://img.shields.io/badge/Postgres-16-0b0b0b?style=flat-square&logo=postgresql)
 ![last commit](https://img.shields.io/github/last-commit/MayurJivani/Haggle?style=flat-square&labelColor=0b0b0b&color=0d0b19)
 
