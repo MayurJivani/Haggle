@@ -393,8 +393,17 @@ describe.skipIf(!ADMIN_URL)('engine against postgres', () => {
       expect(race.players.every((p) => p.values.every((v) => v !== null))).toBe(true);
       expect(race.news.every((n) => n.tick > 0 && n.tick <= roomB.cfg.totalTicks && (n.severity >= 2 || n.market))).toBe(true);
 
-      // Passwords: claim the name, log in from a second device, refuse a wrong password and a takeover by join.
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      // A room that keeps portfolios private keeps them off the share card too, except for their owner.
+      const danaPid = resA.results.top.find((r) => r.nickname === 'dana')!.participantId;
+      const card = async (token?: string) => ((await (await fetch(`${base}/api/results/${danaPid}`, token ? { headers: { cookie: `${COOKIE}=${token}` } } : {})).json()) as { result: { holdings?: unknown[] } }).result;
+      expect((await card()).holdings).toHaveLength(2);
+      await sql`UPDATE sessions SET config = config || '{"reveal": false}'::jsonb WHERE id = ${roomA.row.id}`;
+      expect((await card()).holdings).toBeUndefined();
+      expect((await card(hostA.token)).holdings).toBeUndefined();
+      expect((await card(dana.token)).holdings).toHaveLength(2);
+
+      // Passwords: claim the name, log in from a second device, refuse a wrong password and a takeover by join.
       const post = (path: string, body: unknown, token?: string) => fetch(base + path, {
         method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin: base, ...(token ? { cookie: `${COOKIE}=${token}` } : {}) },
       });

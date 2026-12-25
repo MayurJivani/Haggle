@@ -360,7 +360,7 @@ export function createApp(
   });
 
   /** What a room is, for the page someone lands on from an invite link. The code is the invitation. */
-  app.get('/api/rooms/:code', async (req, res) => {
+  app.get('/api/rooms/:code', researchLimiter, async (req, res) => {
     const code = codeSchema.safeParse(req.params.code);
     const live = code.success ? engine.liveByCode(code.data) : undefined;
     if (live) return void res.setHeader('Cache-Control', 'no-store').json({ session: engine.sessionInfo(live), finished: false });
@@ -419,6 +419,14 @@ export function createApp(
     const id = z.uuid().safeParse(req.params.participantId);
     const result = id.success ? await resultFor(sql, id.data) : null;
     if (!result) return void res.status(404).json({ error: 'No result for that player yet' });
+    // A room that keeps portfolios private keeps them private on the share card too, except to their owner.
+    const row = await sessionById(sql, result.sessionId);
+    if (row?.config.reveal === false) {
+      const user = await userOf(req);
+      const mine = user ? await participantId(sql, row.id, user.id) : null;
+      res.setHeader('Cache-Control', 'private, no-store');
+      if (mine !== result.participantId) return void res.json({ result: { ...result, holdings: undefined } });
+    }
     res.json({ result });
   });
 
@@ -464,14 +472,26 @@ export function createApp(
     res.json(await replayOf(sql, row, ids));
   });
 
+  // Host code guesses: only refusals count, so the console polling once a second never trips it.
+  const adminLimiter = rateLimit({
+    windowMs: 15 * 60_000, limit: 20, skipSuccessfulRequests: true, requestWasSuccessful: (_req, res) => res.statusCode !== 401 && res.statusCode !== 404,
+    standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: ipKey,
+    handler: (req, res) => {
+      logger.warn({ ip: ipKey(req) }, 'admin rate limit hit');
+      res.status(429).json({ error: 'Too many wrong host codes. Wait 15 minutes and try again.' });
+    },
+  });
+
   // Organiser routes: Bearer ADMIN_TOKEN, used by the /host console and by curl. Unset token = 404.
   const admin = (req: Request, res: Response, next: NextFunction) => {
     if (!env.ADMIN_TOKEN) return void res.status(404).end();
-    if (!bearerMatches(req, env.ADMIN_TOKEN)) {
-      logger.warn({ ip: req.ip, path: req.path }, 'admin request refused');
-      return void res.status(401).json({ error: 'That host code is not right' });
-    }
-    next();
+    adminLimiter(req, res, () => {
+      if (!bearerMatches(req, env.ADMIN_TOKEN)) {
+        logger.warn({ ip: req.ip, path: req.path }, 'admin request refused');
+        return void res.status(401).json({ error: 'That host code is not right' });
+      }
+      next();
+    });
   };
 
   app.get('/api/host', admin, (_req, res) => {
@@ -510,7 +530,7 @@ export function createApp(
     }
   });
 
-  app.get('/metrics', (req, res) => {
+  app.get('/metrics', adminLimiter, (req, res) => {
     if (!bearerMatches(req, env.ADMIN_TOKEN)) return void res.status(404).end();
     res.type('text/plain; version=0.0.4').send(renderMetrics());
   });
