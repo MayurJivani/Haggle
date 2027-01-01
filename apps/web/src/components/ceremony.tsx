@@ -2,7 +2,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useTransform } from '
 import { Check, ChevronRight, Copy, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { changeBps, clock, money, moneyWhole, ordinal, pct, SECTOR_COLOR, signedMoney, tone, when } from '../lib/format';
-import { useGame, type PlayerResult, type Results as ResultsInfo, type SessionInfo, type TradeInfo } from '../lib/game';
+import { ROOM, useGame, type PlayerResult, type Results as ResultsInfo, type SessionInfo, type TradeInfo } from '../lib/game';
 import { Lattice, Pnl, SimulatedChip, useNow, Wordmark, leave } from './chrome';
 import { ClubTag } from './club';
 import { RaceReplay } from './replay';
@@ -65,7 +65,7 @@ export function TraderName({ onJoined, action = 'Enter the market' }: { onJoined
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const err = withPassword ? await post('/api/login', { nickname: name, password }) : await post('/api/join', { nickname: name });
+    const err = withPassword ? await post('/api/login', { nickname: name, password }) : await post('/api/join', { nickname: name, room: ROOM });
     setBusy(false);
     setError(err);
     if (!err) onJoined();

@@ -150,7 +150,7 @@ A client that falls 512 KB behind skips ticks rather than queueing them; ticks c
 
 ## Reconnects and restarts
 
-- **Player reconnects**: the cookie identifies the player; `hello` restores the competition, prices, news, book and board, the client refetches its trades, and any chart refetches its history, so the gap is filled from the server, never interpolated. Orders sent just before the drop are resent with the same id and execute at most once.
+- **Player reconnects**: the cookie identifies the player; `hello` restores the competition, prices, news, book and board, the client refetches its trades, and any chart refetches its history, so the gap is filled from the server, never interpolated. Orders sent just before the drop are resent with the same id and execute at most once. A closed socket never frees the seat: the participant and its book stay for the whole competition. On a new device a player with a password logs in and a Club player signs in with Club; a nickname-only player in a room types the same name on `/room/CODE`, and `/api/join` hands back that seat (a new device token, the old one still valid) only while no socket is open to it. A connected seat, a registered name or the public house is never reclaimed by name.
 - **Server restarts**: see The persistent market. Books come back from Postgres, the market from its checkpoint plus an exact replay. The only thing lost is the in-memory value sampling for the two secondary awards, noted in code.
 
 ## Security

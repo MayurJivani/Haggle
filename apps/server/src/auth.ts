@@ -67,6 +67,13 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return timingSafeEqual(key, want);
 }
 
+/** A new device's session token for this user; the user's other devices stay signed in. */
+export async function newSession(sql: Sql, userId: string): Promise<string> {
+  const token = newToken();
+  await sql`INSERT INTO user_sessions (token_hash, user_id) VALUES (${digest(token)}, ${userId})`;
+  return token;
+}
+
 /** A hash to compare against when the nickname has no password, so a miss takes as long as a wrong password. */
 const DUMMY = hashPassword('not-a-real-password');
 
@@ -76,9 +83,7 @@ export async function login(sql: Sql, nickname: string, password: string): Promi
     SELECT id, nickname, password_hash, club_name FROM users WHERE lower(nickname) = lower(${nickname})`;
   const ok = await verifyPassword(password, row?.password_hash ?? (await DUMMY));
   if (!row?.password_hash || !ok) return null;
-  const token = newToken();
-  await sql`INSERT INTO user_sessions (token_hash, user_id) VALUES (${digest(token)}, ${row.id})`;
-  return { user: { id: row.id, nickname: row.nickname, registered: true, clubName: row.club_name }, token };
+  return { user: { id: row.id, nickname: row.nickname, registered: true, clubName: row.club_name }, token: await newSession(sql, row.id) };
 }
 
 /** The Club name as a valid, free nickname: disallowed characters dropped, cut to 20, a number added on a clash. */
@@ -99,11 +104,7 @@ function clubNickname(name: string | null, attempt: number): string {
 export async function clubSignIn(sql: Sql, club: { sub: string; name: string | null }, current: User | null): Promise<{ user: User; token: string | null }> {
   const [linked] = await sql<User[]>`
     UPDATE users SET club_name = ${club.name} WHERE club_sub = ${club.sub} RETURNING id, nickname, true AS registered, club_name AS "clubName"`;
-  if (linked) {
-    const token = newToken();
-    await sql`INSERT INTO user_sessions (token_hash, user_id) VALUES (${digest(token)}, ${linked.id})`;
-    return { user: linked, token };
-  }
+  if (linked) return { user: linked, token: await newSession(sql, linked.id) };
   if (current) {
     const [mine] = await sql<User[]>`
       UPDATE users SET club_sub = ${club.sub}, club_name = ${club.name} WHERE id = ${current.id} AND club_sub IS NULL

@@ -494,4 +494,83 @@ describe.skipIf(!ADMIN_URL)('engine against postgres', () => {
     expect(crowd.filter((c) => (c.inbox[0] as Extract<ServerMsg, { t: 'hello' }>).spectating === 'full')).toHaveLength(4);
     await engine.stop();
   });
+
+  it('keeps a dropped trader seated and lets them back in by cookie, or by name on a new device only while offline', async () => {
+    await Promise.all(engines.map((e) => e.stop()));
+    const engine = new Engine(sql, config, log);
+    engines.push(engine);
+    await engine.start();
+    const host = await makeClient('seat host');
+    const made = await engine.createRoom({ id: host.client.userId, nickname: 'seat host' }, {
+      name: 'Seats', description: null, visibility: 'private', maxPlayers: 3, startingCash: 500_000, durationSeconds: 60, startAt: null,
+      lateJoin: true, peek: false, reveal: true, publicResults: false, tickers: CORE_TICKERS,
+    });
+    if ('error' in made) throw new Error('room refused');
+    const live = engine.liveByCode(made.code)!;
+    process.env.DATABASE_URL ??= ADMIN_URL;
+    const { createApp } = await import('../src/app.js');
+    const server = createApp(sql, engine, { TRUST_PROXY: false, ALLOWED_ORIGINS: [], JOIN_RATE_LIMIT: 1000, ADMIN_TOKEN: '', MAX_PLAYERS: 50 } as unknown as Env).listen(0);
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const join = (body: unknown, token?: string) => fetch(`${base}/api/join`, {
+      method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin: base, ...(token ? { cookie: `${COOKIE}=${token}` } : {}) },
+    });
+    const cookieOf = (r: Response) => /hg_token=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')?.[1];
+    const whoIs = async (token: string) => ((await (await fetch(`${base}/api/me`, { headers: { cookie: `${COOKIE}=${token}` } })).json()) as { user: { id: string } | null }).user?.id;
+    const device = (userId: string) => {
+      const inbox: ServerMsg[] = [];
+      return { inbox, client: { userId, nickname: 'Rejoiner', room: live.row.id, send: (d: string) => inbox.push(JSON.parse(d)) } as Client };
+    };
+    const book = (inbox: ServerMsg[]) => (inbox.find((m) => m.t === 'hello') as Extract<ServerMsg, { t: 'hello' }>).book;
+    try {
+      const first = await join({ nickname: 'Rejoiner', room: made.code });
+      expect(first.status).toBe(201);
+      const token = cookieOf(first)!;
+      const userId = (await whoIs(token))!;
+      const phone = device(userId);
+      await engine.attach(phone.client);
+      expect(await engine.openNow(live)).toBe(true);
+      await sleep(600);
+      await engine.order(phone.client, { t: 'order', id: randomUUID(), side: 'buy', ticker: 'KO', qty: 3 });
+      expect(fills(phone.inbox)).toHaveLength(1);
+      const seat = engine.participantOf(userId, live.row.id);
+
+      // Connected: nobody takes the seat by typing the name.
+      expect((await join({ nickname: 'rejoiner', room: made.code })).status).toBe(409);
+
+      // The tab closes: the seat and its book stay.
+      engine.detach(phone.client);
+      expect(engine.participantOf(userId, live.row.id)).toBe(seat);
+      const held = engine.portfolioOf(live, seat!);
+
+      // Reload or a new network: the cookie gets the same seat and book back.
+      const reloaded = device(userId);
+      await engine.attach(reloaded.client);
+      expect(book(reloaded.inbox)).toMatchObject({ participantId: seat, cash: held!.cash, trades: 1 });
+      expect(book(reloaded.inbox)!.positions).toEqual(expect.arrayContaining([expect.objectContaining({ ticker: 'KO', qty: 3 })]));
+      engine.detach(reloaded.client);
+
+      // A new device with the name: only with the room's code, and only while the seat is offline.
+      expect((await join({ nickname: 'Rejoiner' })).status).toBe(409);
+      expect((await join({ nickname: 'Rejoiner', room: 'ZZZZZZZZ' })).status).toBe(409);
+      const back = await join({ nickname: 'REJOINER', room: made.code });
+      expect(back.status).toBe(200);
+      const token2 = cookieOf(back)!;
+      expect(await whoIs(token2)).toBe(userId);
+      expect(await whoIs(token)).toBe(userId); // the old device is not signed out
+      const laptop = device(userId);
+      await engine.attach(laptop.client);
+      expect(book(laptop.inbox)).toEqual(book(reloaded.inbox));
+      const [{ n }] = (await sql`SELECT count(*)::int AS n FROM participants WHERE session_id = ${live.row.id} AND user_id = ${userId}`) as unknown as [{ n: number }];
+      expect(n).toBe(1);
+      expect((await join({ nickname: 'Rejoiner', room: made.code })).status).toBe(409);
+      engine.detach(laptop.client);
+
+      // A name with a password is reclaimed by logging in, never by name alone.
+      await fetch(`${base}/api/account/password`, { method: 'POST', body: JSON.stringify({ password: 'correct horse' }), headers: { 'content-type': 'application/json', origin: base, cookie: `${COOKIE}=${token}` } });
+      expect((await join({ nickname: 'Rejoiner', room: made.code })).status).toBe(409);
+    } finally {
+      server.close();
+    }
+    await engine.stop();
+  });
 });

@@ -932,6 +932,11 @@ export class Engine {
     return this.roomOf(key)?.players.get(userId)?.id ?? null;
   }
 
+  /** Seated in this live competition with no socket open to it, so the seat may be reclaimed by name. */
+  seatOffline(key: string, userId: string): boolean {
+    return this.participantOf(userId, key) !== null && !this.clients.get(key)?.get(userId)?.size;
+  }
+
   /** Every trader in a live competition, ranked at one valuation time; cached for a second. */
   fullBoard(live: Live): FullBoard {
     const now = Date.now();

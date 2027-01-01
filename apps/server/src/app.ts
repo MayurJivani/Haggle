@@ -7,7 +7,7 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { z } from 'zod';
 import {
-  COOKIE, COOKIE_MAX_AGE_MS, clientKey, clubSignIn, cookieFrom, createUser, login, logout, nicknameSchema, originAllowed, passwordSchema, setPassword, userForToken,
+  COOKIE, COOKIE_MAX_AGE_MS, clientKey, clubSignIn, cookieFrom, createUser, login, logout, newSession, nicknameSchema, originAllowed, passwordSchema, setPassword, userForToken,
 } from './auth.js';
 import { createClubSso, STATE_COOKIE } from './club-sso.js';
 import type { Sql } from './db/db.js';
@@ -117,12 +117,21 @@ export function createApp(
   app.post('/api/join', joinLimiter, async (req, res) => {
     const existing = await userForToken(sql, cookieFrom(req.headers.cookie, COOKIE));
     if (existing) return void res.json({ user: existing });
-    const parsed = z.object({ nickname: nicknameSchema }).safeParse(req.body);
+    const parsed = z.object({ nickname: nicknameSchema, room: codeSchema.nullish() }).safeParse(req.body);
     if (!parsed.success) return void res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid nickname' });
     const created = await createUser(sql, parsed.data.nickname);
     if (!created) {
-      const [owner] = await sql<{ registered: boolean }[]>`SELECT password_hash IS NOT NULL AS registered FROM users WHERE lower(nickname) = lower(${parsed.data.nickname})`;
-      return void res.status(409).json({ error: owner?.registered ? 'That name is registered. Log in with its password.' : 'That name is taken. Try another.' });
+      const [owner] = await sql<{ id: string; nickname: string; password: boolean; club: boolean }[]>`
+        SELECT id, nickname, password_hash IS NOT NULL AS password, club_sub IS NOT NULL AS club FROM users WHERE lower(nickname) = lower(${parsed.data.nickname})`;
+      // Back on another device: a nickname-only trader may take back a seat in this room nobody has open.
+      // A seat with a socket open, a name with a password or Club link, or the public house never goes this way.
+      const key = parsed.data.room && engine.liveByCode(parsed.data.room)?.row.id;
+      if (owner && !owner.password && !owner.club && key && engine.seatOffline(key, owner.id)) {
+        setCookie(req, res, await newSession(sql, owner.id));
+        logger.info({ user: owner.id }, 'seat reclaimed by name');
+        return void res.json({ user: { id: owner.id, nickname: owner.nickname, registered: false, clubName: null } });
+      }
+      return void res.status(409).json({ error: owner?.password ? 'That name is registered. Log in with its password.' : 'That name is taken. Try another.' });
     }
     setCookie(req, res, created.token);
     logger.info({ user: created.user.id }, 'user joined');
