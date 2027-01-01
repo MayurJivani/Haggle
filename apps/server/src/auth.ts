@@ -74,6 +74,14 @@ export async function newSession(sql: Sql, userId: string): Promise<string> {
   return token;
 }
 
+/** Hands the account to one new device: every older token stops working, the returned one is the only key. */
+export async function replaceSessions(sql: Sql, userId: string): Promise<string> {
+  const token = newToken();
+  await sql`UPDATE users SET token_hash = ${digest(token)} WHERE id = ${userId}`;
+  await sql`DELETE FROM user_sessions WHERE user_id = ${userId}`;
+  return token;
+}
+
 /** A hash to compare against when the nickname has no password, so a miss takes as long as a wrong password. */
 const DUMMY = hashPassword('not-a-real-password');
 

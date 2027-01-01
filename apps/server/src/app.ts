@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,7 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { z } from 'zod';
 import {
-  COOKIE, COOKIE_MAX_AGE_MS, clientKey, clubSignIn, cookieFrom, createUser, login, logout, newSession, nicknameSchema, originAllowed, passwordSchema, setPassword, userForToken,
+  COOKIE, COOKIE_MAX_AGE_MS, clientKey, clubSignIn, cookieFrom, createUser, login, logout, nicknameSchema, originAllowed, passwordSchema, replaceSessions, setPassword, userForToken,
 } from './auth.js';
 import { createClubSso, STATE_COOKIE } from './club-sso.js';
 import type { Sql } from './db/db.js';
@@ -114,6 +114,9 @@ export function createApp(
     res.json({ user, session: engine.sessionInfo(live ?? null), serverNow: Date.now() });
   });
 
+  // Seat claims from a new device, by a random id only the asking device holds. token is set on Allow.
+  const claims = new Map<string, { user: { id: string; nickname: string }; token?: string; denied?: boolean }>();
+
   app.post('/api/join', joinLimiter, async (req, res) => {
     const existing = await userForToken(sql, cookieFrom(req.headers.cookie, COOKIE));
     if (existing) return void res.json({ user: existing });
@@ -123,19 +126,47 @@ export function createApp(
     if (!created) {
       const [owner] = await sql<{ id: string; nickname: string; password: boolean; club: boolean }[]>`
         SELECT id, nickname, password_hash IS NOT NULL AS password, club_sub IS NOT NULL AS club FROM users WHERE lower(nickname) = lower(${parsed.data.nickname})`;
-      // Back on another device: a nickname-only trader may take back a seat in this room nobody has open.
-      // A seat with a socket open, a name with a password or Club link, or the public house never goes this way.
-      const key = parsed.data.room && engine.liveByCode(parsed.data.room)?.row.id;
-      if (owner && !owner.password && !owner.club && key && engine.seatOffline(key, owner.id)) {
-        setCookie(req, res, await newSession(sql, owner.id));
-        logger.info({ user: owner.id }, 'seat reclaimed by name');
-        return void res.json({ user: { id: owner.id, nickname: owner.nickname, registered: false, clubName: null } });
+      // Back on another device: a nickname-only trader may ask the host for a seat in this room nobody has open.
+      // Nothing is handed over until the host allows it. A seat with a socket open, a name with a password or
+      // Club link, or the public house never goes this way.
+      const live = parsed.data.room ? engine.liveByCode(parsed.data.room) : undefined;
+      if (owner && !owner.password && !owner.club && live && engine.seatOffline(live.key, owner.id)) {
+        const id = randomBytes(32).toString('base64url');
+        const claim: { user: { id: string; nickname: string }; token?: string; denied?: boolean } = { user: { id: owner.id, nickname: owner.nickname } };
+        const refused = engine.claimSeat(live, owner.id, owner.nickname, (ok) => {
+          // An answer nobody polls for is dropped after a minute.
+          setTimeout(() => claims.delete(id), 60_000).unref();
+          if (!ok) return void (claim.denied = true);
+          replaceSessions(sql, owner.id).then((t) => (claim.token = t), (err) => {
+            logger.error({ err }, 'seat handover failed');
+            claim.denied = true;
+          });
+        });
+        if (refused) return void res.status(409).json({ error: refused });
+        claims.set(id, claim);
+        logger.info({ user: owner.id }, 'seat claimed by name, asking the host');
+        return void res.status(202).json({ claim: id });
       }
       return void res.status(409).json({ error: owner?.password ? 'That name is registered. Log in with its password.' : 'That name is taken. Try another.' });
     }
     setCookie(req, res, created.token);
     logger.info({ user: created.user.id }, 'user joined');
     res.status(201).json({ user: created.user });
+  });
+
+  /** The asking device polls its claim: 202 while the host decides, then the seat or a refusal. */
+  app.post('/api/join/claim', async (req, res) => {
+    const id = z.object({ claim: z.string().max(64) }).safeParse(req.body);
+    const claim = id.success ? claims.get(id.data.claim) : undefined;
+    if (!claim || claim.denied) {
+      if (claim) claims.delete(id.data!.claim);
+      return void res.status(403).json({ error: 'The host did not let you back into that seat.' });
+    }
+    if (!claim.token) return void res.status(202).json({ claim: id.data!.claim });
+    claims.delete(id.data!.claim);
+    setCookie(req, res, claim.token);
+    logger.info({ user: claim.user.id }, 'seat handed to a new device');
+    res.json({ user: { ...claim.user, registered: false, clubName: null } });
   });
 
   app.post('/api/login', passwordLimiter, async (req, res) => {
@@ -396,6 +427,17 @@ export function createApp(
     const user = await userOf(req);
     if (!engine.canView(live, user?.id ?? null)) return void res.status(403).json({ error: 'This room is private' });
     res.setHeader('Cache-Control', 'no-store').json(engine.screen(live, user?.id ?? null));
+  });
+  /** The host's Allow or Deny on a new device's claim to an offline seat. */
+  app.post('/api/rooms/:code/claims', async (req, res) => {
+    const user = await userOf(req);
+    const code = codeSchema.safeParse(req.params.code);
+    const live = code.success ? engine.liveByCode(code.data) : undefined;
+    const body = z.object({ userId: z.uuid(), allow: z.boolean() }).safeParse(req.body);
+    if (!live || !body.success) return void res.status(404).json({ error: 'That request is gone' });
+    if (!user || !engine.isHost(live, user.id)) return void res.status(403).json({ error: 'Only the host can do that' });
+    if (!engine.answerClaim(live, body.data.userId, body.data.allow)) return void res.status(404).json({ error: 'That request is gone' });
+    res.json({ ok: true });
   });
   app.post('/api/rooms/:code/start', hostAction('start'));
   app.post('/api/rooms/:code/close', hostAction('close'));

@@ -126,6 +126,8 @@ const MAINTAIN_MS = 60_000;
 const FOLD_BATCH = 20_000;
 /** How long after a story its reaction is measured. */
 const REACTION_MS = 60_000;
+/** How long a new device's claim on an offline seat waits for the host. */
+export const CLAIM_MS = 120_000;
 
 const TICKERS = ASSETS.map((a) => a.ticker);
 const TICKER_INDEX = new Map(ASSETS.map((a, i) => [a.ticker, i]));
@@ -184,6 +186,8 @@ export class Engine {
   private anchor: { seq: number; at: number } | null = null;
   private readonly clients = new Map<string, Map<string, Set<Client>>>();
   private readonly joining = new Map<string, Promise<Player | null>>();
+  /** New-device claims on offline seats waiting for the host, one per seat, keyed `room:user`. */
+  private readonly claims = new Map<string, { live: Live; userId: string; nickname: string; timer: NodeJS.Timeout; done: (ok: boolean) => void }>();
   private readonly events = new Map<number, store.StoredEvent>();
   private news: EventInfo[] = [];
   private readonly tapes = new Map<number, ReactionTape>();
@@ -937,6 +941,38 @@ export class Engine {
     return this.participantOf(userId, key) !== null && !this.clients.get(key)?.get(userId)?.size;
   }
 
+  /**
+   * Asks the host to hand an offline seat to a new device that typed its name. done(true) on Allow;
+   * done(false) on Deny, after CLAIM_MS, or once the seat is connected again. Returns an error to show instead.
+   */
+  claimSeat(live: Live, userId: string, nickname: string, done: (ok: boolean) => void): string | null {
+    const hostId = live.row.host_user_id;
+    if (!hostId || hostId === userId || !this.clients.get(live.key)?.get(hostId)?.size) {
+      return 'Nobody in the room can let you back in right now. Use the device you joined on, or sign in with Club.';
+    }
+    const id = `${live.key}:${userId}`;
+    if (this.claims.has(id)) return 'That seat already has a request waiting. Try again in a couple of minutes.';
+    const timer = setTimeout(() => this.settleClaim(id, false), CLAIM_MS).unref();
+    this.claims.set(id, { live, userId, nickname, timer, done });
+    this.sendUser(live, hostId, { t: 'claim', userId, nickname });
+    return null;
+  }
+
+  /** The host's Allow or Deny; false when there is no such claim. */
+  answerClaim(live: Live, userId: string, allow: boolean): boolean {
+    return this.settleClaim(`${live.key}:${userId}`, allow);
+  }
+
+  private settleClaim(id: string, ok: boolean): boolean {
+    const c = this.claims.get(id);
+    if (!c) return false;
+    this.claims.delete(id);
+    clearTimeout(c.timer);
+    if (c.live.row.host_user_id) this.sendUser(c.live, c.live.row.host_user_id, { t: 'claimDone', userId: c.userId });
+    c.done(ok && this.seatOffline(c.live.key, c.userId));
+    return true;
+  }
+
   /** Every trader in a live competition, ranked at one valuation time; cached for a second. */
   fullBoard(live: Live): FullBoard {
     const now = Date.now();
@@ -1012,8 +1048,12 @@ export class Engine {
     metrics.sockets++;
     const live = this.roomOf(c.room);
     if (live) {
+      // The seat's owner is back: a pending claim on it from another device is refused.
+      this.settleClaim(`${c.room}:${c.userId}`, false);
       await this.ensurePlayer(live, c.userId, c.nickname);
-      return this.sendHello(c, live);
+      this.sendHello(c, live);
+      if (this.isHost(live, c.userId)) for (const k of this.claims.values()) if (k.live === live) this.send(c, { t: 'claim', userId: k.userId, nickname: k.nickname });
+      return;
     }
     // A room that finished and left memory: its results come from the database.
     const row = await store.sessionById(this.sql, c.room);

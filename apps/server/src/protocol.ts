@@ -342,7 +342,10 @@ export type ServerMsg =
   | { t: 'board'; board: Board }
   | { t: 'fill'; id: string; side: 'buy' | 'sell'; ticker: string; qty: number; price: number; total: number; realized: number; book: BookInfo; trade: TradeInfo }
   | { t: 'reject'; id: string; reason: RejectReason }
-  | { t: 'results'; results: Results };
+  | { t: 'results'; results: Results }
+  /** To the host: a new device asks for this offline seat by name. claimDone clears the prompt. */
+  | { t: 'claim'; userId: string; nickname: string }
+  | { t: 'claimDone'; userId: string };
 
 export type RejectReason =
   | 'insufficient_cash'

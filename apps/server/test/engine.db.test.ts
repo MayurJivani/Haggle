@@ -1,15 +1,16 @@
 // Integration test against a real Postgres: concurrency, duplicates, ledger consistency, restart
 // recovery and the close. Set TEST_DATABASE_URL to any database the user may CREATE DATABASE from;
 // a throwaway database is created and dropped around the run. Skipped when unset.
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { COOKIE, createUser } from '../src/auth.js';
+import { createClubSso, STATE_COOKIE } from '../src/club-sso.js';
 import { connect, migrate, type Sql } from '../src/db/db.js';
 import type { Env } from '../src/env.js';
 import type { Replay, ServerMsg } from '../src/protocol.js';
-import { Engine, HOUSE, type Client } from '../src/session/engine.js';
+import { CLAIM_MS, Engine, HOUSE, type Client } from '../src/session/engine.js';
 import { STARTING_CASH } from '../src/trading/portfolio.js';
 import { ASSETS, CORE_TICKERS } from '../src/market/assets.js';
 import { seedReports, summarize } from '../src/market/fundamentals.js';
@@ -495,7 +496,7 @@ describe.skipIf(!ADMIN_URL)('engine against postgres', () => {
     await engine.stop();
   });
 
-  it('keeps a dropped trader seated and lets them back in by cookie, or by name on a new device only while offline', async () => {
+  it('keeps a dropped trader seated: back by cookie, by Club, or by name on a new device only once the host allows it', async () => {
     await Promise.all(engines.map((e) => e.stop()));
     const engine = new Engine(sql, config, log);
     engines.push(engine);
@@ -509,11 +510,25 @@ describe.skipIf(!ADMIN_URL)('engine against postgres', () => {
     const live = engine.liveByCode(made.code)!;
     process.env.DATABASE_URL ??= ADMIN_URL;
     const { createApp } = await import('../src/app.js');
-    const server = createApp(sql, engine, { TRUST_PROXY: false, ALLOWED_ORIGINS: [], JOIN_RATE_LIMIT: 1000, ADMIN_TOKEN: '', MAX_PLAYERS: 50 } as unknown as Env).listen(0);
+    // Club tokens signed with a local key, as club.test.ts does.
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const club = createClubSso({ client: 'haggle', publicUrl: 'http://localhost:5273', fetchKeys: async () => ({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] }) });
+    const server = createApp(sql, engine, { TRUST_PROXY: false, ALLOWED_ORIGINS: [], JOIN_RATE_LIMIT: 1000, ADMIN_TOKEN: '', MAX_PLAYERS: 50 } as unknown as Env, null, club).listen(0);
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const join = (body: unknown, token?: string) => fetch(`${base}/api/join`, {
+    const postAs = (path: string, body: unknown, token?: string) => fetch(`${base}${path}`, {
       method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin: base, ...(token ? { cookie: `${COOKIE}=${token}` } : {}) },
     });
+    const join = (body: unknown, token?: string) => postAs('/api/join', body, token);
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const clubSignIn = async (sub: string, name: string) => {
+      const start = await fetch(`${base}/auth/club/start`, { redirect: 'manual' });
+      const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+      const now = Math.floor(Date.now() / 1000);
+      const body = `${b64({ alg: 'EdDSA', kid: 'k1' })}.${b64({ iss: 'https://club.futile.studio', aud: 'haggle', email: 'c@example.com', sub, name, nonce: state, iat: now, exp: now + 120, jti: randomUUID() })}`;
+      const token = `${body}.${sign(null, Buffer.from(body), privateKey).toString('base64url')}`;
+      const res = await fetch(`${base}/auth/club/callback?token=${token}&state=${state}`, { redirect: 'manual', headers: { cookie: `${STATE_COOKIE}=${state}` } });
+      return cookieOf(res);
+    };
     const cookieOf = (r: Response) => /hg_token=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')?.[1];
     const whoIs = async (token: string) => ((await (await fetch(`${base}/api/me`, { headers: { cookie: `${COOKIE}=${token}` } })).json()) as { user: { id: string } | null }).user?.id;
     const device = (userId: string) => {
@@ -549,14 +564,62 @@ describe.skipIf(!ADMIN_URL)('engine against postgres', () => {
       expect(book(reloaded.inbox)!.positions).toEqual(expect.arrayContaining([expect.objectContaining({ ticker: 'KO', qty: 3 })]));
       engine.detach(reloaded.client);
 
-      // A new device with the name: only with the room's code, and only while the seat is offline.
+      // A new device with the name: only with the room's code, only while the seat is offline, and never on its own.
       expect((await join({ nickname: 'Rejoiner' })).status).toBe(409);
       expect((await join({ nickname: 'Rejoiner', room: 'ZZZZZZZZ' })).status).toBe(409);
-      const back = await join({ nickname: 'REJOINER', room: made.code });
-      expect(back.status).toBe(200);
-      const token2 = cookieOf(back)!;
+      const hostSock = { inbox: [] as ServerMsg[], client: { userId: host.client.userId, nickname: 'seat host', room: live.row.id, send: (d: string) => hostSock.inbox.push(JSON.parse(d)) } as Client };
+      await engine.attach(hostSock.client);
+      const claim = async () => {
+        const r = await join({ nickname: 'REJOINER', room: made.code });
+        expect(r.status).toBe(202);
+        expect(cookieOf(r)).toBeUndefined();
+        return ((await r.json()) as { claim: string }).claim;
+      };
+      const poll = (id: string) => postAs('/api/join/claim', { claim: id });
+      const answer = (allow: boolean, as = host.token) => postAs(`/api/rooms/${made.code}/claims`, { userId, allow }, as);
+      const prompts = () => hostSock.inbox.filter((m) => m.t === 'claim' || m.t === 'claimDone').map((m) => m.t);
+
+      // Deny: the host sees the prompt, one request per seat, and the asker gets nothing.
+      const denied = await claim();
+      expect(hostSock.inbox.at(-1)).toEqual({ t: 'claim', userId, nickname: 'Rejoiner' });
+      expect((await join({ nickname: 'Rejoiner', room: made.code })).status).toBe(409);
+      const pending = await poll(denied);
+      expect(pending.status).toBe(202);
+      expect(cookieOf(pending)).toBeUndefined();
+      const stranger = (await createUser(sql, 'Stranger'))!.token;
+      expect((await answer(true, stranger)).status).toBe(403);
+      expect((await answer(false)).status).toBe(200);
+      expect((await poll(denied)).status).toBe(403);
+      expect(prompts().slice(-2)).toEqual(['claim', 'claimDone']);
+
+      // The seat comes back online meanwhile: the request is cancelled.
+      const cancelled = await claim();
+      const back = device(userId);
+      await engine.attach(back.client);
+      expect((await poll(cancelled)).status).toBe(403);
+      expect((await answer(true)).status).toBe(404);
+      engine.detach(back.client);
+
+      // Nobody answers for about 2 minutes: refused.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const expired = await claim();
+        vi.advanceTimersByTime(CLAIM_MS);
+        expect((await poll(expired)).status).toBe(403);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      // Allow: a fresh token with the same seat and book, and the old device's token dies.
+      const allowed = await claim();
+      expect((await answer(true)).status).toBe(200);
+      let handed = await poll(allowed);
+      while (handed.status === 202) handed = await poll(allowed);
+      expect(handed.status).toBe(200);
+      const token2 = cookieOf(handed)!;
       expect(await whoIs(token2)).toBe(userId);
-      expect(await whoIs(token)).toBe(userId); // the old device is not signed out
+      expect(await whoIs(token)).toBeUndefined();
+      expect((await poll(allowed)).status).toBe(403); // the handover is collected once
       const laptop = device(userId);
       await engine.attach(laptop.client);
       expect(book(laptop.inbox)).toEqual(book(reloaded.inbox));
@@ -565,8 +628,32 @@ describe.skipIf(!ADMIN_URL)('engine against postgres', () => {
       expect((await join({ nickname: 'Rejoiner', room: made.code })).status).toBe(409);
       engine.detach(laptop.client);
 
+      // A Club player on a new device: the sub verified by club.finish() gets the seat back, silently.
+      const sub = randomUUID();
+      const clubToken = (await clubSignIn(sub, 'Clubber'))!;
+      const clubId = (await whoIs(clubToken))!;
+      const clubPhone = { inbox: [] as ServerMsg[], client: { userId: clubId, nickname: 'Clubber', room: live.row.id, send: (d: string) => clubPhone.inbox.push(JSON.parse(d)) } as Client };
+      await engine.attach(clubPhone.client);
+      const clubSeat = engine.participantOf(clubId, live.row.id);
+      expect(clubSeat).not.toBeNull();
+      engine.detach(clubPhone.client);
+      const clubAgain = (await clubSignIn(sub, 'Clubber'))!;
+      expect(await whoIs(clubAgain)).toBe(clubId);
+      expect(engine.participantOf(clubId, live.row.id)).toBe(clubSeat);
+      // A forged, unsigned Club cookie or session token is nobody, and the Club name is never claimed by typing it.
+      const forged = `club=${b64({ sub, name: 'Clubber' })}; ${COOKIE}=${b64({ sub, name: 'Clubber' })}`;
+      expect(((await (await fetch(`${base}/api/me`, { headers: { cookie: forged } })).json()) as { user: unknown }).user).toBeNull();
+      const forgedJoin = await fetch(`${base}/api/join`, { method: 'POST', body: JSON.stringify({ nickname: 'Clubber', room: made.code }), headers: { 'content-type': 'application/json', origin: base, cookie: forged } });
+      expect(forgedJoin.status).toBe(409);
+      expect(cookieOf(forgedJoin)).toBeUndefined();
+
+      // The host's own seat offline: nobody can approve, so a name claim is refused outright.
+      engine.detach(hostSock.client);
+      expect((await join({ nickname: 'seat host', room: made.code })).status).toBe(409);
+      expect((await join({ nickname: 'Rejoiner', room: made.code })).status).toBe(409);
+
       // A name with a password is reclaimed by logging in, never by name alone.
-      await fetch(`${base}/api/account/password`, { method: 'POST', body: JSON.stringify({ password: 'correct horse' }), headers: { 'content-type': 'application/json', origin: base, cookie: `${COOKIE}=${token}` } });
+      await postAs('/api/account/password', { password: 'correct horse' }, token2);
       expect((await join({ nickname: 'Rejoiner', room: made.code })).status).toBe(409);
     } finally {
       server.close();

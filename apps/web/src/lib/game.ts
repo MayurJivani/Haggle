@@ -89,6 +89,8 @@ export interface GameState {
   toasts: Toast[];
   favourites: string[];
   recent: string[];
+  /** Host only: new devices asking for an offline seat back. */
+  claims: { userId: string; nickname: string }[];
 }
 
 const REJECT_COPY: Record<RejectReason, string> = {
@@ -127,7 +129,7 @@ class Game {
   private state: GameState = {
     conn: 'connecting', signedOut: false, offset: 0, you: null, session: null, assets: [], index: new Map(), prices: [], prev: [], open: [],
     seq: 0, at: 0, receivedAt: 0, regime: 'calm', credit: 0, events: [], breaking: null, unread: 0, book: null, trades: [], spectating: null,
-    board: { top: [], count: 0, me: null, at: 0 }, results: null, bellAt: null, pending: 0, outcome: null, toasts: [], ...loadPrefs(),
+    board: { top: [], count: 0, me: null, at: 0 }, results: null, bellAt: null, pending: 0, outcome: null, toasts: [], claims: [], ...loadPrefs(),
   };
   /** Recent ticks, outside React state: charts read them, nothing re-renders on them. */
   readonly ticks: Tick[] = [];
@@ -243,6 +245,7 @@ class Game {
           // Stories from before this tab existed are not news to it; ones missed while away are.
           unread: s.events.length ? s.unread + events.filter((e) => !known.has(e.id)).length : 0,
           trades: isNewSession ? [] : s.trades,
+          claims: [], // the server resends the open ones right after hello
         });
         if (changed || !s.assets.length) {
           this.loadMarket(m.listed).catch(() => this.toast('warn', 'Company data did not load. Reconnecting will retry.'));
@@ -323,6 +326,12 @@ class Game {
       }
       case 'results':
         this.set({ results: m.results });
+        break;
+      case 'claim':
+        this.set({ claims: [...s.claims.filter((c) => c.userId !== m.userId), { userId: m.userId, nickname: m.nickname }] });
+        break;
+      case 'claimDone':
+        this.set({ claims: s.claims.filter((c) => c.userId !== m.userId) });
         break;
     }
   }

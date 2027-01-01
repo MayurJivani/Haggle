@@ -8,7 +8,7 @@ import { ClubTag } from './club';
 import { RaceReplay } from './replay';
 import { StallList } from './floor';
 import { PURSE, STARTING_CASH, usePortfolio } from '../lib/portfolio';
-import { CopyInvite, HostControls, PortfolioTable } from './rooms';
+import { CopyInvite, HostControls, PortfolioTable, SeatClaims } from './rooms';
 
 const ease = [0.16, 1, 0.3, 1] as const;
 const AWNINGS = Object.values(SECTOR_COLOR);
@@ -43,15 +43,28 @@ export function Splash({ text = 'Opening the market' }: { text?: string }) {
   );
 }
 
-const post = async (path: string, body: unknown) => {
+const send = async (path: string, body: unknown) => {
   try {
     const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const b = (await r.json().catch(() => ({}))) as { error?: string };
-    return r.ok ? null : (b.error ?? 'Something went wrong. Try again.');
+    const b = (await r.json().catch(() => ({}))) as { error?: string; claim?: string };
+    return { status: r.status, claim: b.claim, error: r.ok ? null : (b.error ?? 'Something went wrong. Try again.') };
   } catch {
-    return 'Haggle is not reachable right now. Check your connection.';
+    return { status: 0, claim: undefined, error: 'Haggle is not reachable right now. Check your connection.' };
   }
 };
+const post = async (path: string, body: unknown) => (await send(path, body)).error;
+
+/** Joins with a name. A name whose seat here is offline waits for the host to hand it over (202 + claim). */
+async function join(nickname: string, onWaiting: () => void) {
+  let r = await send('/api/join', { nickname, room: ROOM });
+  const claim = r.claim;
+  if (r.status === 202 && claim) onWaiting();
+  while (r.status === 202 && claim) {
+    await new Promise((ok) => setTimeout(ok, 2000));
+    r = await send('/api/join/claim', { claim });
+  }
+  return r.error;
+}
 const field = 'h-14 min-w-0 rounded-md border border-rule bg-night-2 px-4 text-xl font-semibold placeholder:font-normal placeholder:text-ink-3 focus:border-saffron/70 focus:outline-none';
 
 /** Picks a trader name and signs in, or logs in to a name claimed with a password. */
@@ -61,12 +74,14 @@ export function TraderName({ onJoined, action = 'Enter the market' }: { onJoined
   const [withPassword, setWithPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const err = withPassword ? await post('/api/login', { nickname: name, password }) : await post('/api/join', { nickname: name, room: ROOM });
+    const err = withPassword ? await post('/api/login', { nickname: name, password }) : await join(name, () => setAsking(true));
     setBusy(false);
+    setAsking(false);
     setError(err);
     if (!err) onJoined();
     // A registered name: offer the password field straight away.
@@ -92,11 +107,11 @@ export function TraderName({ onJoined, action = 'Enter the market' }: { onJoined
           )}
         </div>
         <button type="submit" disabled={busy || name.trim().length < 2 || (withPassword && !password)} className="h-14 rounded-md bg-saffron px-6 text-lg font-bold text-night hover:brightness-110 disabled:opacity-40 sm:self-end">
-          {busy ? 'Joining' : withPassword ? 'Log in' : action}
+          {asking ? 'Asking the host' : busy ? 'Joining' : withPassword ? 'Log in' : action}
         </button>
       </div>
       <p id="nick-help" className={`text-sm ${error ? 'text-down' : 'text-ink-3'}`} role={error ? 'alert' : undefined}>
-        {error ?? (withPassword ? 'Log in with the password you set for this name.' : 'This device remembers you. Set a password later to keep your name and play on other devices.')}
+        {error ?? (asking ? 'Your seat here is offline. The host has been asked to hand it to this device.' : withPassword ? 'Log in with the password you set for this name.' : 'This device remembers you. Set a password later to keep your name and play on other devices.')}
       </p>
       <button type="button" onClick={() => (setWithPassword(!withPassword), setError(null))} className="self-start text-sm font-semibold text-ink-2 underline decoration-ink-3 underline-offset-4 hover:text-ink">
         {withPassword ? 'New here? Just pick a name' : 'Have a password? Log in'}
@@ -216,6 +231,7 @@ export function Lobby() {
               <div className="flex flex-wrap items-center gap-2">
                 <CopyInvite code={room.code} />
                 <HostControls session={session} />
+                <SeatClaims code={room.code} />
               </div>
             </div>
           )}

@@ -377,6 +377,29 @@ export function HostControls({ session }: { session: SessionInfo }) {
   );
 }
 
+/** The host's Allow or Deny for each new device asking for an offline seat back. */
+export function SeatClaims({ code }: { code: string }) {
+  const claims = useGame((s) => s.claims);
+  const [error, setError] = useState<string | null>(null);
+  const answer = async (userId: string, allow: boolean) => {
+    const r = await post(`/api/rooms/${code}/claims`, { userId, allow }).catch(() => ({ ok: false, body: { error: 'Not reachable' } }));
+    setError(r.ok ? null : (r.body.error ?? 'That did not work'));
+  };
+  if (!claims.length && !error) return null;
+  return (
+    <div className="flex basis-full flex-col gap-1 py-1">
+      {claims.map((c) => (
+        <span key={c.userId} className="inline-flex flex-wrap items-center gap-2 text-[13px]" role="alert">
+          <span className="text-ink-2"><strong className="text-ink">{c.nickname}</strong> wants their seat back</span>
+          <button type="button" onClick={() => void answer(c.userId, true)} className="h-8 rounded-md bg-saffron px-3 font-bold text-night hover:brightness-110">Allow</button>
+          <button type="button" onClick={() => void answer(c.userId, false)} className="h-8 rounded-md border border-rule px-3 font-semibold text-ink-2 hover:border-down/60 hover:text-down">Deny</button>
+        </span>
+      ))}
+      {error && <span className="text-[12px] text-down" role="alert">{error}</span>}
+    </div>
+  );
+}
+
 /** A slim strip under the top bar: which room this is, its invite code and the host's controls. */
 export function RoomBar() {
   const session = useGame((s) => s.session);
@@ -393,6 +416,7 @@ export function RoomBar() {
         <CopyInvite code={room.code} />
         <a href="/rooms" className="text-[13px] font-semibold text-ink-3 hover:text-ink">All rooms</a>
       </span>
+      <SeatClaims code={room.code} />
     </div>
   );
 }
