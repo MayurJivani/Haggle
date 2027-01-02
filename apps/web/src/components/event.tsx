@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { clock, moneyWhole, pct, tone } from '../lib/format';
 import type { EventScreen } from '../lib/game';
 import { TraderName } from './ceremony';
@@ -119,6 +119,27 @@ export function EventTV({ code, offset }: { code: string; offset: number }) {
   const [view, setView] = useState<EventScreen | null>(null);
   const [gone, setGone] = useState<string | null>(null);
   const now = useNow(offset, 500);
+  const reported = useRef(false);
+
+  useEffect(() => {
+    const party = window.FutileParty;
+    if (!party?.isHost) return;
+    party.room(code);
+    party.caps(['skip']);
+  }, [code]);
+
+  // The final standings go to the Futile Party once, when the closing bell has frozen the board.
+  useEffect(() => {
+    const party = window.FutileParty;
+    if (!party?.isHost || !view || view.session.phase !== 'results' || reported.current) return;
+    reported.current = true;
+    // shortcut: the screen carries the top 12 only, fetch the full results if parties grow past that.
+    party.results(view.top.map((r) => ({ name: r.nickname, score: Math.round(r.value / 100) })), {
+      rounds: 1,
+      highlights: view.top[0] ? [`${view.top[0].nickname} finished on ${moneyWhole(view.top[0].value)}`, `${view.up} of ${view.count} traders in profit`, `Average return ${pct(view.avgBps)}`] : [],
+      over: true,
+    });
+  }, [view]);
 
   useEffect(() => {
     let stop = false;
@@ -203,6 +224,8 @@ function HostButtons({ code, phase, players }: { code: string; phase: string; pl
     setBusy(false);
     setConfirm(false);
   };
+  // Party skip: ring the bell in the lobby, close the market while trading.
+  useEffect(() => window.FutileParty?.on('skip', () => void act(phase === 'lobby' ? 'start' : 'close')), [phase]);
   return (
     <div className="flex items-center gap-2">
       {error && <span className="text-sm text-down" role="alert">{error}</span>}

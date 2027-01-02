@@ -52,18 +52,21 @@ const post = async (path: string, body: unknown) => {
     return 'Haggle is not reachable right now. Check your connection.';
   }
 };
+// A Futile Party phone joins with its party name once per page load, not again after a failed try.
+let partyJoined = false;
 const field = 'h-14 min-w-0 rounded-md border border-rule bg-night-2 px-4 text-xl font-semibold placeholder:font-normal placeholder:text-ink-3 focus:border-saffron/70 focus:outline-none';
 
 /** Picks a trader name and signs in, or logs in to a name claimed with a password. */
 export function TraderName({ onJoined, action = 'Enter the market' }: { onJoined: () => void; action?: string }) {
-  const [name, setName] = useState('');
+  const party = window.FutileParty;
+  const [name, setName] = useState(party?.active ? party.name : '');
   const [password, setPassword] = useState('');
   const [withPassword, setWithPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setBusy(true);
     const err = withPassword ? await post('/api/login', { nickname: name, password }) : await post('/api/join', { nickname: name });
     setBusy(false);
@@ -72,6 +75,11 @@ export function TraderName({ onJoined, action = 'Enter the market' }: { onJoined
     // A registered name: offer the password field straight away.
     else if (/registered/.test(err)) setWithPassword(true);
   };
+  useEffect(() => {
+    if (partyJoined || !party?.active || name.trim().length < 2) return;
+    partyJoined = true;
+    void submit();
+  }, []);
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">

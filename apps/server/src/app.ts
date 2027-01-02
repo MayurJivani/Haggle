@@ -56,11 +56,11 @@ export function createApp(
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          // 'self' covers same-origin ws:// and wss:// in current browsers; nothing else is fetched.
-          connectSrc: ["'self'"],
+          // 'self' covers same-origin ws:// and wss:// in current browsers; the Club serves Futile Party.
+          connectSrc: ["'self'", 'https://club.futile.studio'],
           imgSrc: ["'self'", 'data:'],
           // Join by sound builds its AudioWorklet from a Blob.
-          scriptSrc: ["'self'", 'blob:'],
+          scriptSrc: ["'self'", 'blob:', 'https://club.futile.studio'],
           workerSrc: ["'self'", 'blob:'],
           // Motion and Lightweight Charts set inline style attributes from script.
           styleSrc: ["'self'", "'unsafe-inline'"],
