@@ -36,6 +36,9 @@ Company names are real. Every price, headline, financial report and euro in the 
 - **The main market** at `/play`: one shared competition that loops all day.
 - **Custom games** at `/rooms`: pick your own rules, length and up to 150 companies, and share an eight-letter code with friends.
 - **Events** at `/host`: put the console on a big screen. Players scan a QR code to join, and the organiser opens the bell, closes the market early or starts the next round.
+- **Crowd events** at `/event`: set up a room with its own starting cash, trading time and player cap, then show `/event/CODE` on a TV with a live profit leaderboard and a race of the top eight.
+- **Joining a room**: type the code, scan its QR code in the app, or hear it announced by sound (Knock, beta).
+- **Sign in with Futile Club** (optional): one club.futile.studio account links to your trader, or makes a new one.
 - **Haggle RealTime (beta)** at `/realtime`: see below.
 
 ## Haggle RealTime (beta)
@@ -46,6 +49,7 @@ The second mode swaps the simulation for the real market. You paper-trade real s
 - Market and limit orders that fill at the live bid and ask, with fractional shares.
 - Live prices over WebSockets, real candle charts for a day, a year or the whole history, and a watchlist.
 - Open, weekly and monthly competitions with leaderboards, public profiles and follows.
+- Crypto in euro from Coinbase, trading around the clock every day, no key needed (`REALTIME_PROVIDERS=coinbase`).
 - Every price says what it is (real time, delayed, stale or last close). With no price, the screen shows none.
 
 RealTime stays off until a market data provider is configured. [docs/realtime.md](docs/realtime.md) covers the providers, their licences, the fill rules and how to test it outside market hours.
@@ -91,6 +95,7 @@ Every setting, with what it does and its default, is in [.env.example](.env.exam
 - `LOBBY_SECONDS`, `TRADING_SECONDS`, `CLOSING_SECONDS`, `RESULTS_SECONDS`, `TICK_MS`: round timing.
 - `MAX_PLAYERS`, `MAX_ROOMS`, `MARKET_SEED`: session size, custom room cap, a fixed seed for demos.
 - `ALLOWED_ORIGINS`, `TRUST_PROXY`, `JOIN_RATE_LIMIT`: network and rate limits.
+- `PUBLIC_URL`, `CLUB_URL`: the game's own origin and the Club's for Futile Club sign-in. With `PUBLIC_URL` unset, Club sign-in is off.
 - `REALTIME_PROVIDERS` plus `ALPACA_*` and `TWELVEDATA_*`: market data for RealTime.
 
 ## Running an event
